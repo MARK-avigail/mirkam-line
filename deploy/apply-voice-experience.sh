@@ -51,6 +51,10 @@ for attempt in {1..75}; do
  logs=$(docker logs --tail 15 mirkam-voice-elements 2>&1)
  if [[ "$logs" == *BRIDGE_START_FAILED* ]]; then exit 1; fi
  if [[ "$logs" == *VOICE_REGISTERED* ]]; then
+  # Keep the rollback trap armed until both HTTP bridges pass the smoke check.
+  if [[ ${MIRKAM_VERIFY_YEMOT:-0} == 1 ]]; then
+   docker exec mirkam-line node scripts/check-yemot-release.mjs
+  fi
   trap - EXIT
   printf '%s\n' "$logs"
   echo 'VOICE_RELEASE_REGISTERED: provider registration only; verify a real call.'
