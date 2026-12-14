@@ -1,0 +1,73 @@
+import { timingSafeEqual } from 'node:crypto';
+import { TextDecoder } from 'node:util';
+
+const maxBody = 8192;
+const idPattern = /^[A-Za-z0-9_.:-]{1,128}$/;
+const tokenPattern = /^[a-f0-9]{64}$/;
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+function reply(res, status, message = '') {
+  res.writeHead(status, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(message);
+}
+
+async function form(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > maxBody) {
+      req.resume();
+      return null;
+    }
+    chunks.push(buf);
+  }
+  return new URLSearchParams(decoder.decode(Buffer.concat(chunks)));
+}
+
+export async function yemotIncoming(req, res) {
+  if (req.method !== 'POST') return reply(res, 405);
+
+  const secret = process.env.YEMOT_BRIDGE_TOKEN || '';
+  if (!tokenPattern.test(secret)) return reply(res, 503);
+  const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+  if (type !== 'application/x-www-form-urlencoded') return reply(res, 415);
+
+  let params;
+  try {
+    params = await form(req);
+  } catch {
+    return reply(res, 400);
+  }
+  if (!params) return reply(res, 413);
+
+  const [supplied] = params.getAll('BridgeToken');
+  if (params.getAll('BridgeToken').length !== 1 ||
+      !tokenPattern.test(supplied ?? '') ||
+      !timingSafeEqual(Buffer.from(supplied), Buffer.from(secret))) {
+    return reply(res, 403);
+  }
+
+  const calls = params.getAll('ApiCallId');
+  const digits = params.getAll('MirkamTestDigit');
+  const hangup = params.getAll('hangup');
+  if (calls.length !== 1 || !idPattern.test(calls[0]) ||
+      digits.length > 1 || hangup.length > 1) {
+    return reply(res, 400);
+  }
+  if (hangup[0] === 'yes') return reply(res, 200);
+
+  // A connectivity probe only. It takes a single test digit and performs
+  // no sign-in, recording, or write to the Mirkam workflow.
+  if (!digits.length) {
+    return reply(res, 200, 'read=t-זו בדיקת החיבור למרקם ליין. הקישו אחת=MirkamTestDigit,,1,1,Digits,yes');
+  }
+  const message = digits[0] === '1'
+    ? 'החיבור למרקם ליין הצליח'
+    : 'בדיקת החיבור הסתיימה';
+  return reply(res, 200, 'id_list_message=t-' + message);
+}

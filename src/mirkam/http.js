@@ -13,6 +13,7 @@ import { BRANCHES } from './workflow.js';
 import { renderPdf,renderDocx } from '../documents.js';
 import { createVoice } from './voice.js';
 import { createVoiceElements } from './voice-elements.js';
+import { yemotIncoming } from './yemot.js';
 import { permitted } from './staff.js';
 import { createLivePreview,liveVoiceProvider } from './live-voice.js';
 
@@ -36,6 +37,7 @@ export function createMirkamServer(service){
     const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
     try{
       const u=new URL(req.url,'http://localhost'),route=u.pathname,method=req.method;
+      if(route==='/api/yemot/incoming')return await yemotIncoming(req,res);
       if(route.startsWith('/voice-elements/'))return await voiceElements(req,res);
       if(route.startsWith('/voice/')&&method==='POST')return await voice(req,res);
       if(route==='/health')return send({ok:true,service:'Mirkam Line',version:'0.2.2'});

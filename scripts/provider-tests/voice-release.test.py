@@ -26,6 +26,11 @@ elif op=='rename':
  del s[key];s[a[2]]=v
 elif op=='logs':
  key,v=find(a[-1]);print(v.get('logs',''));sys.exit(0)
+elif op=='exec':
+ if a != ['exec','mirkam-line','node','scripts/check-yemot-release.mjs']:sys.exit(2)
+ if os.environ['MOCK_MODE']=='yemot-failure':
+  print('YEMOT_RELEASE_HTTP_FAILED',file=sys.stderr);sys.exit(1)
+ print('YEMOT_RELEASE_HTTP_OK');sys.exit(0)
 elif op=='make-app':s['mirkam-line']={'id':'app-new','running':True}
 elif op=='make-bridge':
  mode=os.environ['MOCK_MODE'];logs='BRIDGE_START_FAILED' if mode=='registration-failure' else '' if mode=='registration-timeout' else 'VOICE_REGISTERED'
@@ -52,6 +57,7 @@ class ReleaseTest(unittest.TestCase):
             for name,content in scripts.items():
                 (root/'deploy'/name).write_text('#!/bin/bash\nset -e\n'+content)
             env={**os.environ,'PATH':str(root/'bin')+os.pathsep+os.environ['PATH'],'MOCK_STATE':str(state),'MOCK_MODE':mode}
+            env['MIRKAM_VERIFY_YEMOT'] = '1' if mode.startswith('yemot-') else '0'
             result=subprocess.run(['bash',str(root/'deploy/apply-voice-experience.sh')],env=env,capture_output=True,text=True,timeout=15)
             return result,json.loads(state.read_text())
 
@@ -79,6 +85,21 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(state['mirkam-voice-elements']['id'],'bridge-new')
         self.assertIn('VOICE_RELEASE_REGISTERED',result.stdout)
         self.assertEqual(next(v for v in state.values() if v['id']=='bridge-old')['running'],False)
+
+    def test_yemot_check_failure_restores_registered_original_release(self):
+        result,state=self.run_release('yemot-failure')
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(state['mirkam-line'],{'id':'app-old','running':True})
+        self.assertEqual(state['mirkam-voice-elements'],{'id':'bridge-old','running':True})
+        self.assertIn('YEMOT_RELEASE_HTTP_FAILED',result.stderr)
+        self.assertNotIn('VOICE_RELEASE_REGISTERED',result.stdout)
+
+    def test_yemot_check_passes_before_release_success(self):
+        result,state=self.run_release('yemot-success')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(state['mirkam-line']['id'],'app-new')
+        self.assertLess(result.stdout.index('YEMOT_RELEASE_HTTP_OK'),
+                        result.stdout.index('VOICE_RELEASE_REGISTERED'))
 
 if __name__=='__main__':
     unittest.main()
