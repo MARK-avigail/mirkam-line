@@ -51,3 +51,51 @@ test('Yemot release check uses the real HTTP routes and preserves the trial brid
   assert.equal(signedRoute.status, 403);
   assert.equal(store.list('call').length, 0);
 });
+
+test('isolated Yemot pilot signs in, counts own listed documents and revokes access',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ml-pilot-'));
+  const store=new Store(dir), service=new Mirkam(store), server=createMirkamServer(service);
+  const register=identity=>service.identity.register({name:'בדיקה',identity,prison:'בדיקה',prisonerNumber:'123'},'owner');
+  const u=register('123456789'), other=register('223456789');
+  const key='c'.repeat(64);
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.close(); fs.rmSync(dir,{recursive:true,force:true});
+    for(const k of ['YEMOT_PILOT_TOKEN','YEMOT_PILOT_USER_ID','YEMOT_BRIDGE_TOKEN'])delete process.env[k];
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const post=async(fields={},status=200)=>{
+    const res=await fetch('http://127.0.0.1:'+server.address().port+'/api/yemot/pilot',{
+      method:'POST', body:new URLSearchParams({BridgeToken:key,ApiCallId:'one',...fields})});
+    assert.equal(res.status,status);
+    assert.match(res.headers.get('content-type'),/^text\/plain/);
+    return res.text();
+  };
+  const field=out=>out.match(/=(ML[a-f0-9]+),/)[1];
+  await post({},503);
+  process.env.YEMOT_BRIDGE_TOKEN='b'.repeat(64);
+  process.env.YEMOT_PILOT_USER_ID=u.user.id;
+  process.env.YEMOT_PILOT_TOKEN=key;
+  await post({BridgeToken:process.env.YEMOT_BRIDGE_TOKEN},403);
+  const code=field(await post());
+  const pin=field(await post({[code]:u.user.code}));
+  const input={[code]:u.user.code,[pin]:u.pin};
+  const result=await post(input);
+  assert.match(result,/הכניסה הצליחה/);
+  assert.equal(await post(input),result);
+  assert.equal(store.list('token').length,1);
+  for(const owner of [u.user.id,other.user.id])store.create('draft',owner,{stage:'court'});
+  store.create('draft',u.user.id,{stage:'archived'});
+  assert.match(await post({...input,[field(result)]:'1'}),/הוא 1$/);
+  assert.equal(store.list('token').length,0);
+  assert.doesNotMatch(await post(input),/הכניסה הצליחה/);
+  const wrong=field(await post({[field(await post())]:other.user.code}));
+  assert.match(await post({[wrong]:other.pin}),/לא התאימו/);
+  await post({hangup:'yes'});
+  const pass=field(await post({[field(await post())]:u.user.code}));
+  await post({[pass]:u.pin});
+  assert.equal(store.list('token').length,1);
+  await post({hangup:'yes'});
+  assert.equal(store.list('token').length,0);
+});
