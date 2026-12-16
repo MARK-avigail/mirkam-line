@@ -18,13 +18,14 @@ function mock(kind){
     }
     assert.equal(new URL(url).hostname,'www.call2all.co.il');
     const body=JSON.parse(opts.body);
-    assert.equal(body.token,env.YEMOT_API_TOKEN);
+    assert.equal(opts.headers.Authorization,env.YEMOT_API_TOKEN);
+    assert.ok(!opts.body.includes(env.YEMOT_API_TOKEN));
     if(url.endsWith('GetSession'))return ok({username:kind==='wrong'?'0000000001':env.YEMOT_SYSTEM_ID});
     if(url.endsWith('GetIVR2Dir')){
-      if(body.path==='/'){
+      if(body.path===(kind==='canonical'?'ivr2:/':'/')){
         reads++;
         const busy=kind==='used'||(kind==='race'&&reads===2)||writes.length;
-        return ok({thisPath:'/',extIni:{type:kind==='unsafe'?'api':'menu'},dirs:busy?[{name:'8'}]:[]});
+        return ok({thisPath:'/',extIni:{type:kind==='unsafe'?'api':'menu'},dirs:kind==='alias'?[{name:'busy',what:'8'}]:busy?[{name:'8'}]:[]});
       }
       return ok({thisPath:body.path,extIni:kind==='mismatch'?{}:saved});
     }
@@ -36,7 +37,7 @@ function mock(kind){
   }
   return {writes,request};
 }
-for (const [mode,error] of [['wrong','WRONG_SYSTEM'],['unsafe','UNVERIFIED_MENU'],['used','EXTENSION_OCCUPIED'],['race','MENU_CHANGED'],['old','BRIDGE_NOT_READY'],['cost','COST_UNCONFIRMED'],['root','INVALID_TARGET']]){
+for (const [mode,error] of [['alias','EXTENSION_OCCUPIED'],['wrong','WRONG_SYSTEM'],['unsafe','UNVERIFIED_MENU'],['used','EXTENSION_OCCUPIED'],['race','MENU_CHANGED'],['old','BRIDGE_NOT_READY'],['cost','COST_UNCONFIRMED'],['root','INVALID_TARGET']]){
   test('no write for '+mode,async()=>{
     const m=mock(mode);
     const config={...env};
@@ -58,4 +59,11 @@ test('dry run, verified creation and repeat without overwrite',async()=>{
   assert.equal(await extension(env,true,m.request),'PROBE_SETTINGS_VERIFIED_CALL_UNTESTED');
   assert.equal(await extension(env,true,m.request),'EXISTING_CONFIGURATION_MATCHES');
   assert.deepEqual(m.writes,['ivr2:/8']);
+});
+
+test('accept the full IVR root in read-only mode and reject a child as root',async()=>{
+  const m=mock('canonical');
+  assert.equal(await extension({...env,YEMOT_ROOT_PATH:'ivr2:/'},false,m.request),'AVAILABLE_NO_CHANGE');
+  await assert.rejects(extension({...env,YEMOT_ROOT_PATH:'ivr2:/8'},true,m.request),{message:'INVALID_ROOT'});
+  assert.equal(m.writes.length,0);
 });
