@@ -35,8 +35,10 @@ export async function extension(env,apply=false,request=fetch){
       !Object.keys(current.extIni).some(k=>k.startsWith('api_add_') && k!=='api_add_0');
   }
   async function free(){
-    const root=await call('GetIVR2Dir',{path:'/'});
-    if(!['ivr2:/','/'].includes(root.thisPath)||root.extIni?.type!=='menu'||
+    const rootPath=env.YEMOT_ROOT_PATH || '/';
+    if (!['/','ivr2:'].includes(rootPath)) fail('INVALID_ROOT');
+    const root=await call('GetIVR2Dir',{path:rootPath});
+    if(!['ivr2:','ivr2:/','/'].includes(root.thisPath)||root.extIni?.type!=='menu'||
         !Array.isArray(root.dirs)||root.dirs.some(d=>!d || typeof d.name!=='string'||!d.name || d.name.includes('/')))
       fail('UNVERIFIED_MENU');
     return !root.dirs.some(d=>d.name===digit || d.what===path || d.what==='/'+digit);
