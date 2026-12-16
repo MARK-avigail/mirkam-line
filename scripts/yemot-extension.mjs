@@ -15,8 +15,8 @@ export async function extension(env,apply=false,request=fetch){
   async function call(name,data={}) {
     try {
       const response=await request(api+name,{method:'POST',redirect:'error',
-        headers:{'content-type':'application/json'},signal:AbortSignal.timeout(7000),
-        body:JSON.stringify({token,...data})});
+        headers:{'content-type':'application/json',Authorization:token},signal:AbortSignal.timeout(7000),
+        body:JSON.stringify(data)});
       if(!response.ok) fail('HTTP');
       const value=await response.json();
       if(value.responseStatus!=='OK') fail('STATUS');
@@ -36,12 +36,12 @@ export async function extension(env,apply=false,request=fetch){
   }
   async function free(){
     const rootPath=env.YEMOT_ROOT_PATH || '/';
-    if (!['/','ivr2:'].includes(rootPath)) fail('INVALID_ROOT');
+    if (!['/','ivr2:','ivr2:/'].includes(rootPath)) fail('INVALID_ROOT');
     const root=await call('GetIVR2Dir',{path:rootPath});
     if(!['ivr2:','ivr2:/','/'].includes(root.thisPath)||root.extIni?.type!=='menu'||
         !Array.isArray(root.dirs)||root.dirs.some(d=>!d || typeof d.name!=='string'||!d.name || d.name.includes('/')))
       fail('UNVERIFIED_MENU');
-    return !root.dirs.some(d=>d.name===digit || d.what===path || d.what==='/'+digit);
+    return !root.dirs.some(d=>d.name===digit || d.what===path || d.what==='/'+digit || d.what===digit);
   }
   if(!await free()){
     if(await verify()) return 'EXISTING_CONFIGURATION_MATCHES';
