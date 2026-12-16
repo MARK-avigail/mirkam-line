@@ -18,14 +18,17 @@ class Stop(Exception):
 
 def reason(result):
     # Only emit fixed categories. Provider text may include secrets.
-    msg=' '.join(str(result.get(k,'')) for k in ('message','error','description','errorMessage')).lower()
+    msg=' '.join(str(result.get(k,'')) for k in ('message','error','description','errorMessage','responseMessage','reason','details')).lower()
     for label,pattern in (
         ('ACCESS',r'firewall|permission|forbidden|blocked|denied|not allowed|unauthori|not permitted|whitelist|הרשא|חסו|חסימ|מורשה|חומת|גישת|אין גישה'),
-        ('AUTH',r'token|login|authenticat|session|אימות|טוקן|סיסמ'),
-        ('LIMIT',r'quota|rate limit|too many|units|מכסה|יחידות'),
-        ('PARAMETER',r'parameter|argument|פרמטר'),
-        ('PATH',r'path|folder|directory|נתיב|תיקי|שלוחה'),
+        ('AUTH',r'password|credential|token|login|authenticat|session|אימות|טוקן|סיסמ'),
+        ('LIMIT',r'balance|quota|rate limit|too many|units|מכסה|יחידות'),
+        ('PARAMETER',r'missing field|parameter|argument|פרמטר'),
+        ('PATH',r'not a dir|no such file|does not exist|לא קיימ|path|folder|directory|נתיב|תיקי|שלוחה'),
         ('COMMAND',r'command|method|פקודה'),
+        ('FORMAT',r'format|parse|json|encoding|syntax|פורמט'),
+        ('PROVIDER',r'internal|exception|server error|database|שגיאה פנימית'),
+        ('NOT_FOUND',r'not found|לא נמצא'),
     ):
         if re.search(pattern,msg):
             return label
@@ -52,17 +55,26 @@ class ProviderHTTPS(urllib.request.HTTPSHandler):
     def https_open(self,req):
         return self.do_open(ProviderConnection,req)
 
-def query(action, token, root_path='ivr2:'):
-    if action not in ('GetSession', 'GetIVR2Dir'):
+def query(action, token, root_path='/', mode='GET'):
+    if action not in ('GetSession', 'GetIVR2Dir') or root_path not in ('/', 'ivr2:'):
         raise Stop('INVALID_ACTION')
-    data = urllib.parse.urlencode({'path':root_path}).encode() if action == 'GetIVR2Dir' else b''
-    req = urllib.request.Request('https://www.call2all.co.il/ym/api/'+action, data=data,
-        headers={'Authorization':token, 'Content-Type':'application/x-www-form-urlencoded'})
+    url='https://www.call2all.co.il/ym/api/'+action
+    headers={'Authorization':token, 'Accept':'application/json'}
+    if action=='GetSession':
+        data=b''
+    elif mode=='GET':
+        url+='?'+urllib.parse.urlencode({'path':root_path})
+        data=None
+    else:
+        headers['Content-Type']='application/json'
+        data=json.dumps({'path':root_path}).encode()
+    req=urllib.request.Request(url,data=data,headers=headers)
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs):
             return None
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),ProviderHTTPS(),NoRedirect()).open(req,timeout=10) as r:
+            print(action,req.get_method(),"HTTP",r.status)
             raw=r.read(2_000_001)
         if len(raw)>2_000_000:
             raise Stop(action+'_TOO_LARGE')
@@ -85,10 +97,19 @@ def query(action, token, root_path='ivr2:'):
     code=str(result.get('messageCode',''))
     suffix='_CODE_'+code if re.fullmatch('[0-9]{1,6}',code) else ''
     category=reason(result)
-    if (action=='GetIVR2Dir' and status=='ERROR' and root_path=='ivr2:'
-            and category in ('PATH','PARAMETER') and not suffix):
-        print('ROOT_FORMAT_RETRY')
-        return query(action,token,'/')
+    if action=='GetIVR2Dir':
+        # Never output free text, even from an error response.
+        message=result.get('message')
+        words=set(re.findall(r'[a-z]+|[א-ת]+',message.lower())) if isinstance(message,str) else set()
+        known=set('invalid bad wrong empty unsupported missing required name orderby orderdir action file dir root type system server request value read failed error general unknown extension exists getivr path access valid api permission not found denied allowed disabled שגיאה כללית חסר חסרה שגוי קובץ מערכת ראשית תיקייה'.split())
+        print('ROOT',root_path,status,category,'MESSAGE' if message else 'NO_MESSAGE',
+              'NULL_CODE' if 'messageCode' in result and result['messageCode'] is None else 'OTHER_CODE',
+              *sorted(words & known))
+        if status=='ERROR' and not suffix and category in ('PATH','PARAMETER','UNCLASSIFIED','FORMAT'):
+            if mode=='GET':
+                return query(action,token,'/','JSON')
+            if root_path=='/' and category in ('PATH','PARAMETER'):
+                return query(action,token,'ivr2:','JSON')
     raise Stop(action+'_'+status+'_'+category+suffix)
 
 def connect(folder, system, token, ask=query):
