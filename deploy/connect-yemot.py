@@ -16,7 +16,7 @@ class Stop(Exception):
 def query(action, token):
     if action not in ('GetSession', 'GetIVR2Dir'):
         raise Stop('INVALID_ACTION')
-    data = b'path=ivr2%3A%2F' if action == 'GetIVR2Dir' else b''
+    data = b'path=%2F' if action == 'GetIVR2Dir' else b''
     req = urllib.request.Request('https://www.call2all.co.il/ym/api/'+action, data=data,
         headers={'Authorization':token, 'Content-Type':'application/x-www-form-urlencoded'})
     class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -24,12 +24,26 @@ def query(action, token):
             return None
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=10) as r:
-            result=json.loads(r.read(2_000_000))
+            raw=r.read(2_000_001)
+        if len(raw)>2_000_000:
+            raise Stop(action+'_TOO_LARGE')
+        result=json.loads(raw)
         if isinstance(result,dict) and result.get('responseStatus')=='OK':
             return result
-    except Exception:
-        pass
-    raise Stop(action+'_FAILED')
+    except urllib.error.HTTPError as exc:
+        raise Stop(action+'_HTTP_'+str(exc.code)) from None
+    except (urllib.error.URLError,TimeoutError,OSError):
+        raise Stop(action+'_NETWORK') from None
+    except ValueError:
+        raise Stop(action+'_NOT_JSON') from None
+    if not isinstance(result,dict):
+        raise Stop(action+'_UNEXPECTED_RESPONSE')
+    status=result.get('responseStatus')
+    if status not in ('ERROR','FORBIDDEN','EXCEPTION'):
+        status='UNEXPECTED_STATUS'
+    code=str(result.get('messageCode',''))
+    suffix='_CODE_'+code if re.fullmatch('[0-9]{1,6}',code) else ''
+    raise Stop(action+'_'+status+suffix)
 
 def connect(folder, system, token, ask=query):
     if not re.fullmatch(r'0[0-9]{9}',system) or not re.fullmatch(r'[a-zA-Z0-9_.=-]{25,512}',token):
@@ -54,7 +68,7 @@ def connect(folder, system, token, ask=query):
         os.fsync(f.fileno())
         os.link(f.name,target)
     print('YEMOT_KEY_SAVED')
-    if (root.get('extIni') or {}).get('type')!='menu':
+    if not isinstance(root.get('extIni'),dict) or root['extIni'].get('type')!='menu':
         print('MENU_NOT_CONFIRMED')
     else:
         print('MENU_DETECTED')
