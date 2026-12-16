@@ -1,0 +1,62 @@
+name: Netcup reviewed release
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Current verified checkout SHA
+        required: true
+        type: string
+      idle:
+        description: Maintenance window confirmed and calls ended
+        required: true
+        default: false
+        type: boolean
+permissions:
+  actions: read
+concurrency: netcup-release
+jobs:
+  release:
+    if: inputs.idle && github.ref == 'refs/heads/main' && github.repository == 'MARK-avigail/mirkam-line'
+    runs-on: ubuntu-latest
+    environment: netcup-production
+    timeout-minutes: 45
+    steps:
+      - name: Require successful main service checks for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/service-check.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')
+          [[ "$state" == success ]]
+      - name: Release verified main revision
+        shell: bash
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+          SSH_USER: ${{ vars.NETCUP_DEPLOY_USER }}
+          SSH_PORT: ${{ vars.NETCUP_SSH_PORT }}
+          SSH_KEY: ${{ secrets.NETCUP_DEPLOY_KEY }}
+          HOST_KEYS: ${{ secrets.NETCUP_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [[ -z $SSH_USER || -z $SSH_KEY || -z $HOST_KEYS ]]; then
+            echo "::error::Missing deployment SSH settings. No connection attempted."
+            exit 1
+          fi
+          port=${SSH_PORT:-22}
+          [[ $SSH_USER =~ ^[a-z_][a-z0-9_-]*$ && $SSH_USER != root ]]
+          [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)) || exit 1
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$HOST_KEYS" > "$dir/known_hosts"
+          unset SSH_KEY HOST_KEYS
+          ssh-keygen -y -P '' -f "$dir/key" >/dev/null
+          [[ $PREVIOUS =~ ^[a-f0-9]{40}$ && $GITHUB_SHA =~ ^[a-f0-9]{40}$ ]]
+          ssh -F /dev/null -T -p "$port" -i "$dir/key" \
+            -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o UserKnownHostsFile="$dir/known_hosts" -o UpdateHostKeys=no \
+            -o ClearAllForwardings=yes -o ForwardAgent=no \
+            "$SSH_USER@159.195.86.97" "release $PREVIOUS $GITHUB_SHA" >/dev/null 2>&1
+          echo "Release command completed. Live call still unverified."
