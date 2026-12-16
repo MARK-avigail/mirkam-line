@@ -25,6 +25,14 @@ rollback() {
   fi
   exit "$result"
 }
+extra_env=()
+if [[ -n ${MIRKAM_STANDALONE_LAYOUT:-} ]]; then
+  current=$(python3 deploy/check-yemot-layout.py)
+  [[ "$current" == "$MIRKAM_STANDALONE_LAYOUT" ]] || exit 1
+  if ! grep -q '^YEMOT_BRIDGE_TOKEN=' "$private/runtime.env"; then
+    extra_env=(--env-file "$private/yemot.env")
+  fi
+fi
 trap rollback EXIT
 docker stop --time 30 mirkam-line >/dev/null
 stopped=1
@@ -40,7 +48,7 @@ PY
 docker rename mirkam-line "$previous"
 renamed=1
 docker run -d --name mirkam-line --restart unless-stopped \
- --env-file "$private/runtime.env" \
+ --env-file "$private/runtime.env" "${extra_env[@]}" \
  -v "$private/mirkam-data:/data" -p 127.0.0.1:3000:3000 "$image" >/dev/null
 python3 - <<'PY'
 import time, urllib.request, json
@@ -55,6 +63,16 @@ for attempt in range(20):
             raise
         time.sleep(1)
 PY
+if [[ -n ${MIRKAM_STANDALONE_LAYOUT:-} ]]; then
+  docker exec mirkam-line node --input-type=module -e "
+    import {check} from './scripts/check-yemot-public.mjs';
+    const key=process.env.YEMOT_BRIDGE_TOKEN;
+    if (!key || key===process.env.VOICE_ELEMENTS_BRIDGE_TOKEN || key===process.env.YEMOT_PILOT_TOKEN) process.exit(1);
+    await check('incoming',key,(url,options)=>fetch('http://127.0.0.1:3000'+new URL(url).pathname,options));
+  "
+  fax=$(docker inspect -f '{{.Id}} {{.State.Health.Status}}' mirkam-ictfax)
+  [[ "$fax" == "${MIRKAM_STANDALONE_LAYOUT#* } healthy" ]] || exit 1
+fi
 trap - EXIT
 printf 'Release %s installed. Previous container: %s. Private backup: %s\n' "$release" "$previous" "$backup"
 echo 'Now check HTTPS and sign in using the existing management account.'
