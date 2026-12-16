@@ -62,7 +62,7 @@ export async function yemotIncoming(req, res, pilot) {
     return reply(res, 400);
   }
   if (pilot) {
-    try { return reply(res, 200, pilot.handle(calls[0], params)); }
+    try { return reply(res, 200, await pilot.handle(calls[0], params)); }
     catch { return reply(res, 503); }
   }
   if (hangup[0] === 'yes') return reply(res, 200);
@@ -70,7 +70,7 @@ export async function yemotIncoming(req, res, pilot) {
   // A connectivity probe only. It takes a single test digit and performs
   // no sign-in, recording, or write to the Mirkam workflow.
   if (!digits.length) {
-    return reply(res, 200, 'read=t-זו בדיקת החיבור למרקם ליין. הקישו אחת=MirkamTestDigit,,1,1,Digits,yes');
+    return reply(res, 200, 'read=t-זו בדיקת החיבור למרקם ליין, הקישו אחת=MirkamTestDigit,no,1,1,10,No');
   }
   const message = digits[0] === '1'
     ? 'החיבור למרקם ליין הצליח'

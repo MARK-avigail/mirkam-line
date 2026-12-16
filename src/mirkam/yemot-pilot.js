@@ -1,3 +1,4 @@
+import {spoken,speechEnabled,requestSpeech,answerSpeech} from './yemot-speech.js';
 import {randomBytes} from 'node:crypto';
 
 const stop = 'id_list_message=t-בדיקת הכניסה הסתיימה';
@@ -8,6 +9,8 @@ const menu = 'הכניסה הצליחה. למספר המסמכים ברשימה 
 export function createPilot(service, now = Date.now) {
   const calls = new Map();
   function close(c) {
+    if (c.closed) return;
+    c.closed=true;
     calls.delete(c.id);
     if (c.token) service.identity.logout(c.token);
   }
@@ -17,7 +20,8 @@ export function createPilot(service, now = Date.now) {
   function ask(c, phase, words, n) {
     c.phase = phase;
     c.field = 'ML' + randomBytes(10).toString('hex');
-    c.out = 'read=t-' + words + '=' + c.field + ',,' + n + ',' + n + ',Digits,yes';
+    const mode=phase==='speech' ? ',no,voice,he-IL,no,,,,' : ',no,'+n+','+n+',30,No';
+    c.out = 'read=t-' + spoken(words) + '=' + c.field + mode;
     return c.out;
   }
   function handle(id, form) {
@@ -34,9 +38,19 @@ export function createPilot(service, now = Date.now) {
       calls.set(id,c);
       return ask(c,'code','מרקם ליין. בדיקה בלבד. הקישו קוד משתמש לבדיקה בן שש ספרות',6);
     }
+    if (c.pending) return c.pending;
     const values = form.getAll(c.field);
     if (!values.length) return c.out;
     const digit = values[0];
+    function validate() {
+      if (c.closed || now()>=c.until || process.env.YEMOT_PILOT_USER_ID!==uid ||
+          !speechEnabled(service) || service.identity.authenticate(c.token).user.id!==uid)
+        throw Error('Pilot session unavailable');
+    }
+    if (c.phase==='speech' && values.length===1) {
+      c.pending=answerSpeech(service,c,digit,validate,ask,close);
+      return c.pending;
+    }
     if (values.length !== 1 || !(/^\d{6}$/.test(digit) && c.phase !== 'menu' ||
         /^\d$/.test(digit) && c.phase === 'menu')) {
       close(c);
@@ -52,9 +66,13 @@ export function createPilot(service, now = Date.now) {
         delete c.code;
         if (service.identity.user(uid).code === code) {
           c.token = service.identity.login(code,digit,'yemot-pilot').token;
-          return ask(c,'menu',menu,1);
+          return ask(c,'menu',menu+(speechEnabled(service)?' לשיחה עם ליין הקישו שתיים':''),1);
         }
         return retry(c);
+      }
+      if (digit==='2' && speechEnabled(service)) {
+        validate();
+        return requestSpeech(c,ask);
       }
       if (digit !== '1' || service.identity.authenticate(c.token).user.id !== uid) {
         close(c);

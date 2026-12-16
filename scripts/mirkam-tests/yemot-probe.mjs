@@ -35,7 +35,7 @@ for (let i = 1; i <= 64; i++) {
   const invalidToken = createHash('sha256').update('bad-token-' + i).digest('hex');
   const atLimit = (payload + '&ignored=').padEnd(8192, 'z');
   const cases = [
-    ['prompt', payload, 200, /^read=t-.*=MirkamTestDigit,,1,1,Digits,yes$/],
+    ['prompt', payload, 200, /^read=t-.*=MirkamTestDigit,no,1,1,10,No$/],
     ['correct digit', payload + '&MirkamTestDigit=1', 200, 'id_list_message=t-החיבור למרקם ליין הצליח'],
     ['other digit', payload + '&MirkamTestDigit=' + otherDigit, 200, 'id_list_message=t-בדיקת החיבור הסתיימה'],
     ['hangup event', payload + '&hangup=yes&MirkamTestDigit=1', 200, ''],
