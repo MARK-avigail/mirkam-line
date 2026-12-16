@@ -10,7 +10,6 @@ import stat
 import sys
 import tempfile
 import urllib.request
-import urllib.parse
 import warnings
 
 class Stop(Exception):
@@ -24,6 +23,7 @@ def reason(result):
         ('AUTH',r'password|credential|token|login|authenticat|session|אימות|טוקן|סיסמ'),
         ('LIMIT',r'balance|quota|rate limit|too many|units|מכסה|יחידות'),
         ('PARAMETER',r'missing field|parameter|argument|פרמטר'),
+        ('EXTENSION_MISSING',r'extension (?:does not exist|not found)|שלוחה לא קיימ'),
         ('PATH',r'not a dir|no such file|does not exist|לא קיימ|path|folder|directory|נתיב|תיקי|שלוחה'),
         ('COMMAND',r'command|method|פקודה'),
         ('FORMAT',r'format|parse|json|encoding|syntax|פורמט'),
@@ -55,16 +55,13 @@ class ProviderHTTPS(urllib.request.HTTPSHandler):
     def https_open(self,req):
         return self.do_open(ProviderConnection,req)
 
-def query(action, token, root_path='/', mode='GET'):
-    if action not in ('GetSession', 'GetIVR2Dir') or root_path not in ('/', 'ivr2:'):
+def query(action, token, root_path='ivr2:/'):
+    if action not in ('GetSession', 'GetIVR2Dir') or root_path not in ('/', 'ivr2:', 'ivr2:/'):
         raise Stop('INVALID_ACTION')
     url='https://www.call2all.co.il/ym/api/'+action
     headers={'Authorization':token, 'Accept':'application/json'}
     if action=='GetSession':
         data=b''
-    elif mode=='GET':
-        url+='?'+urllib.parse.urlencode({'path':root_path})
-        data=None
     else:
         headers['Content-Type']='application/json'
         data=json.dumps({'path':root_path}).encode()
@@ -105,11 +102,10 @@ def query(action, token, root_path='/', mode='GET'):
         print('ROOT',root_path,status,category,'MESSAGE' if message else 'NO_MESSAGE',
               'NULL_CODE' if 'messageCode' in result and result['messageCode'] is None else 'OTHER_CODE',
               *sorted(words & known))
-        if status=='ERROR' and not suffix and category in ('PATH','PARAMETER','UNCLASSIFIED','FORMAT'):
-            if mode=='GET':
-                return query(action,token,'/','JSON')
-            if root_path=='/' and category in ('PATH','PARAMETER'):
-                return query(action,token,'ivr2:','JSON')
+        if status=='ERROR' and not suffix and category in ('PATH','EXTENSION_MISSING','PARAMETER','NOT_FOUND'):
+            if root_path=='ivr2:/':
+                return query(action,token,'/')
+            raise Stop('ROOT_UNRESOLVED_NO_CHANGE')
     raise Stop(action+'_'+status+'_'+category+suffix)
 
 def connect(folder, system, token, ask=query):
@@ -134,7 +130,7 @@ def connect(folder, system, token, ask=query):
     with tempfile.NamedTemporaryFile(dir=folder,mode='w',encoding='ascii') as f:
         os.fchmod(f.fileno(),0o600)
         f.write('YEMOT_API_TOKEN='+token+'\nYEMOT_SYSTEM_ID='+system+'\n')
-        if root.get('_requestedRoot') in ('ivr2:', '/'):
+        if root.get('_requestedRoot') in ('ivr2:', '/', 'ivr2:/'):
             f.write('YEMOT_ROOT_PATH='+root['_requestedRoot']+'\n')
         f.flush()
         os.fsync(f.fileno())
