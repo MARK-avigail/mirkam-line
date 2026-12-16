@@ -21,7 +21,7 @@ function mock(kind){
     assert.equal(body.token,env.YEMOT_API_TOKEN);
     if(url.endsWith('GetSession'))return ok({username:kind==='wrong'?'0000000001':env.YEMOT_SYSTEM_ID});
     if(url.endsWith('GetIVR2Dir')){
-      if(body.path==='ivr2:/'){
+      if(body.path==='/'){
         reads++;
         const busy=kind==='used'||(kind==='race'&&reads===2)||writes.length;
         return ok({thisPath:'/',extIni:{type:kind==='unsafe'?'api':'menu'},dirs:busy?[{name:'8'}]:[]});
