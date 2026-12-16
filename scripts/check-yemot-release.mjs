@@ -38,7 +38,7 @@ async function run() {
 
   await yemot({ BridgeToken: trialToken }, 403);
   const prompt = await yemot({ BridgeToken: yemotToken }, 200);
-  if (!/^read=t-[^\r\n]+=MirkamTestDigit,,1,1,Digits,yes$/.test(prompt)) {
+  if (!/^read=t-[^\r\n]+=MirkamTestDigit,no,1,1,10,No$/.test(prompt)) {
     throw new Error('Yemot digit prompt');
   }
   const answer = await yemot({ BridgeToken: yemotToken, MirkamTestDigit: '1' }, 200);

@@ -29,10 +29,12 @@ async function form(req) {
   return new URLSearchParams(decoder.decode(Buffer.concat(chunks)));
 }
 
-export async function yemotIncoming(req, res) {
+export async function yemotIncoming(req, res, pilot) {
   if (req.method !== 'POST') return reply(res, 405);
 
-  const secret = process.env.YEMOT_BRIDGE_TOKEN || '';
+  const secret = (pilot ? process.env.YEMOT_PILOT_TOKEN : process.env.YEMOT_BRIDGE_TOKEN) || '';
+  if (pilot && (!process.env.YEMOT_PILOT_USER_ID || secret === process.env.YEMOT_BRIDGE_TOKEN ||
+      secret === process.env.VOICE_ELEMENTS_BRIDGE_TOKEN)) return reply(res, 503);
   if (!tokenPattern.test(secret)) return reply(res, 503);
   const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
   if (type !== 'application/x-www-form-urlencoded') return reply(res, 415);
@@ -59,12 +61,16 @@ export async function yemotIncoming(req, res) {
       digits.length > 1 || hangup.length > 1) {
     return reply(res, 400);
   }
+  if (pilot) {
+    try { return reply(res, 200, await pilot.handle(calls[0], params)); }
+    catch { return reply(res, 503); }
+  }
   if (hangup[0] === 'yes') return reply(res, 200);
 
   // A connectivity probe only. It takes a single test digit and performs
   // no sign-in, recording, or write to the Mirkam workflow.
   if (!digits.length) {
-    return reply(res, 200, 'read=t-זו בדיקת החיבור למרקם ליין. הקישו אחת=MirkamTestDigit,,1,1,Digits,yes');
+    return reply(res, 200, 'read=t-זו בדיקת החיבור למרקם ליין, הקישו אחת=MirkamTestDigit,no,1,1,10,No');
   }
   const message = digits[0] === '1'
     ? 'החיבור למרקם ליין הצליח'
