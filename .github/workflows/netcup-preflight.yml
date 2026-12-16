@@ -1,0 +1,51 @@
+name: Netcup read-only preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/netcup-preflight.yml']
+permissions: {}
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && github.repository == 'MARK-avigail/mirkam-line'
+    runs-on: ubuntu-latest
+    environment: netcup-readonly
+    timeout-minutes: 2
+    steps:
+      - name: Verify server identity and inspect installed revision
+        shell: bash
+        env:
+          SSH_USER: ${{ vars.NETCUP_READONLY_USER }}
+          SSH_PORT: ${{ vars.NETCUP_SSH_PORT }}
+          SSH_KEY: ${{ secrets.NETCUP_READONLY_KEY }}
+          HOST_KEYS: ${{ secrets.NETCUP_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [[ -z $SSH_USER || -z $SSH_KEY || -z $HOST_KEYS ]]; then
+            echo "::error::Missing read-only SSH settings. No connection attempted."
+            exit 1
+          fi
+          port=${SSH_PORT:-22}
+          [[ $SSH_USER =~ ^[a-z_][a-z0-9_-]*$ && $SSH_USER != root ]]
+          [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)) || exit 1
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$HOST_KEYS" > "$dir/known_hosts"
+          unset SSH_KEY HOST_KEYS
+          ssh-keygen -y -P '' -f "$dir/key" >/dev/null
+          result=$(ssh -F /dev/null -T -p "$port" -i "$dir/key" \
+            -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o UserKnownHostsFile="$dir/known_hosts" -o UpdateHostKeys=no \
+            -o ClearAllForwardings=yes -o ForwardAgent=no \
+            "$SSH_USER@159.195.86.97" \
+            'git --no-optional-locks -c safe.directory=/opt/mirkam-line -C /opt/mirkam-line rev-parse --verify HEAD' 2>/dev/null)
+          [[ $result =~ ^[a-f0-9]{40}$ ]]
+          echo "Read-only access verified."
+          if [[ $result == "$GITHUB_SHA" ]]; then
+            echo "Checkout matches main. Running container not verified."
+          else
+            echo "::warning::Checkout differs from main. No deployment performed."
+          fi
