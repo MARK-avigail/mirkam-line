@@ -1,5 +1,7 @@
 """One-time VPS setup. Read-only provider operations. Never print provider bodies."""
 import getpass
+import socket
+import http.client
 import json
 import os
 from pathlib import Path
@@ -29,6 +31,27 @@ def reason(result):
             return label
     return 'UNCLASSIFIED'
 
+def ipv4_connection(address, timeout, source_address=None):
+    host, port = address
+    if host != 'www.call2all.co.il' or port != 443:
+        raise OSError('Unexpected destination')
+    for _, _, _, _, remote in socket.getaddrinfo(host,port,socket.AF_INET,socket.SOCK_STREAM):
+        try:
+            return socket.create_connection(remote,timeout,source_address)
+        except OSError:
+            continue
+    raise OSError('IPv4 unavailable')
+
+class ProviderConnection(http.client.HTTPSConnection):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        # Only change the TCP destination. Keep the DNS name for TLS and SNI.
+        self._create_connection=ipv4_connection
+
+class ProviderHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self,req):
+        return self.do_open(ProviderConnection,req)
+
 def query(action, token, root_path='ivr2:'):
     if action not in ('GetSession', 'GetIVR2Dir'):
         raise Stop('INVALID_ACTION')
@@ -39,7 +62,7 @@ def query(action, token, root_path='ivr2:'):
         def redirect_request(self,*args,**kwargs):
             return None
     try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=10) as r:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}),ProviderHTTPS(),NoRedirect()).open(req,timeout=10) as r:
             raw=r.read(2_000_001)
         if len(raw)>2_000_000:
             raise Stop(action+'_TOO_LARGE')
@@ -108,6 +131,7 @@ def main():
     if os.path.lexists(folder/'yemot-api.env'):
         raise Stop('EXISTING_FILE_UNCHANGED')
     warnings.simplefilter('error',getpass.GetPassWarning)
+    print('YEMOT_IPV4_ONLY')
     token=getpass.getpass('Yemot API key (hidden): ').strip()
     connect(folder,sys.argv[1],token)
 
