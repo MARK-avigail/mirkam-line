@@ -3,9 +3,9 @@ import select,fcntl,getpass,json,os,re,secrets,socket,stat,subprocess,sys,tempfi
 from pathlib import Path
 
 BACKUP='33e74e6556762439d560af7e7a57226db689028c'
-SETTINGS='e4f3a4dadb369dbc805805fb9b4f9047f4cc9b64'
+SETTINGS='cf259c57e3a9c4d0250016f2d728ae97ecfd047b'
 HTTPS='02c6fedc72d7b5363123af8888238e16a4cd2194'
-REV='3b7e6f1017d6b3797015cf0a3f4129f2bddc670b'
+REV='a26f9aebab66c1c0f2f41a1e908890a7996a79fa'
 SECONDS=180
 START_WAIT=300
 
