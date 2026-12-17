@@ -57,7 +57,7 @@ def menu_proxy(port):
            'handle_response':[{'match':{'status_code':[5]},'routes':end}]}
     return {'handler':'subroute','routes':[{'handle':[proxy]}],'errors':{'routes':end}}
 
-def temporary(port,test):
+def temporary(port,test,*,accept_provider=False):
     path=find_routes()
     original,tag=admin('GET',path)
     require(isinstance(original,list) and original and all(isinstance(r,dict) for r in original),
@@ -71,6 +71,10 @@ def temporary(port,test):
            'header':{'X-Mirkam-Test':[proof]}}],
            'handle':[menu_proxy(port)],
            'terminal':True}
+    if accept_provider:
+        # Only the isolated listener, which validates the separate POST body token.
+        del route['match'][0]['header']
+        proof=None
     if not tag:
         # Older Caddy has no conditional writes. Re-read immediately before
         # insert and refuse any observed drift. This is not an atomic lock.
