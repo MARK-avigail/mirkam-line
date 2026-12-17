@@ -213,3 +213,66 @@ test('repeating a bare root request cannot restart identification indefinitely',
   assert.equal(f.store.list('call').length,1);
   assert.equal(f.store.list('call')[0].phase,'ended');
 });
+
+function enableMemberMenu(){
+  delete process.env.YEMOT_LINE_TEST_USER_ID;
+  delete process.env.YEMOT_LINE_TEST_ENABLED;
+  delete process.env.YEMOT_LINE_TOKEN;
+  process.env.YEMOT_MEMBER_MENU_ENABLED='yes';
+  process.env.YEMOT_MEMBER_MENU_TOKEN=token;
+}
+
+test('member menu authenticates concurrent users independently and exposes only read-only actions',async t=>{
+  const f=setup(t);
+  enableMemberMenu();
+  const other=f.service.identity.register({name:'שנייה',identity:'987654321',prison:'בדיקה',prisonerNumber:'456',freeMembership:true},'owner');
+  const a=await login(f,'first'),b=await login({...f,...other},'second');
+  assert.match(a.menu,/שלום בדיקה/);
+  assert.match(b.menu,/שלום שנייה/);
+  assert.doesNotMatch(a.menu,/מוקלטים|שנייה|בדיקת הקו/);
+  await a.press('5');await b.press('5');
+  assert.match(await a.press('2'),/תקופת ניסיון/);
+  assert.match(await b.press('2'),/ללא חיוב/);
+  for(const digit of ['1','2','3','4','5']){
+    await a.press('8');await a.press(digit);
+    assert.match(await a.press(digit==='5'?'3':'1'),/עדיין לא זמינה/);
+  }
+  for(const kind of ['draft','conversation','delivery','ticket'])assert.equal(f.store.list(kind).length,0);
+  f.store.put('user',{...f.service.identity.user(f.user.id),active:false});
+  assert.equal(await f.post('first',a.form),end);
+  assert.match(await b.press('8'),/כותבים עתירה/);
+  await b.press('7');
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('member menu rejects shared secrets, mixed configuration and revoked oversight privileges',async t=>{
+  const f=setup(t);
+  process.env.YEMOT_MEMBER_MENU_ENABLED='yes';
+  process.env.YEMOT_MEMBER_MENU_TOKEN=token;
+  await f.post('mixed',{},503);
+  enableMemberMenu();
+  process.env.YEMOT_LINE_TOKEN=token;
+  await f.post('same',{},503);
+  delete process.env.YEMOT_LINE_TOKEN;
+  await f.post('wrong',{BridgeToken:'f'.repeat(64)},403);
+  assert.equal(f.store.list('call').length,0);
+  const a=await login(f);
+  f.store.put('user',{...f.service.identity.user(f.user.id),oversight:true});
+  assert.equal(await a.press('6'),end);
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('member code alone never grants access and three wrong PINs close the call',async t=>{
+  const f=setup(t);enableMemberMenu();
+  let text=await f.post('pin');
+  assert.match(text,/מידע בלבד/);
+  assert.doesNotMatch(text,/דמה/);
+  for(let i=0;i<3;i++){
+    text=await f.post('pin',{[field(text)]:f.user.code});
+    assert.match(text,/הקוד האישי/);
+    text=await f.post('pin',{[field(text)]:f.pin==='000000'?'111111':'000000'});
+    assert.doesNotMatch(text,/כותבים עתירה/);
+  }
+  assert.ok(text.endsWith(end));
+  assert.equal(f.store.list('token').length,0);
+});
