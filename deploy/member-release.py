@@ -150,7 +150,7 @@ def verify_enabled(cid):
     external_check(403)
     print('MEMBER_AUTH_OK_HTTPS_DENIES_ANONYMOUS',flush=True)
 
-def install(old,image,fax,enable=False):
+def install(old,image,fax,enable=False,upgrade=False):
     import signal
     meta=inspect(old)
     config=meta['Config']
@@ -160,18 +160,24 @@ def install(old,image,fax,enable=False):
           and not host.get('ReadonlyRootfs') and not host.get('ExtraHosts')
           and not host.get('Memory') and not host.get('NanoCpus'),'CUSTOM_HOST_REVIEW')
     env=dict(x.split('=',1) for x in config['Env'])
-    check(not any(env.get(k) for k in ('YEMOT_MEMBER_MENU_ENABLED','YEMOT_LINE_TEST_ENABLED',
+    check(not any(env.get(k) for k in ('YEMOT_LINE_TEST_ENABLED',
           'YEMOT_LINE_TEST_USER_ID','MIRKAM_ENTRY_PROMPT')),'MENU_SETTINGS_REVIEW')
     args=['--env-file',str(PRIVATE/'runtime.env')]
     if (PRIVATE/'yemot.env').is_file() and not any(x.startswith('YEMOT_BRIDGE_TOKEN=') for x in (PRIVATE/'runtime.env').read_text().splitlines()):
         args+=['--env-file',str(PRIVATE/'yemot.env')]
     additions=[]
-    if enable:
+    if upgrade:
+        check(enable and (PRIVATE/'member.env').is_file() and
+              all(entry in config['Env'] for entry in member_config()),'MEMBER_CONFIG_CHANGED')
+        args+=['--env-file',str(PRIVATE/'member.env')]
+    elif enable:
         check(meta['Image']==image and not any(k.startswith('YEMOT_MEMBER_MENU_') for k in env),
               'MEMBER_SETTINGS_CONFLICT')
         additions=member_config()
         check(additions[1].split('=',1)[1] not in env.values(),'MEMBER_SECRET_CONFLICT')
         args+=['--env-file',str(PRIVATE/'member.env')]
+    else:
+        check(not env.get('YEMOT_MEMBER_MENU_ENABLED'),'MENU_ALREADY_ACTIVE')
     suffix=secrets.token_hex(8)
     previous=APP+'-before-'+suffix
     new=docker('create','--name',APP+'-candidate-'+suffix,'--restart','unless-stopped',*args,
@@ -220,12 +226,35 @@ def install(old,image,fax,enable=False):
 
 def main():
     check(os.geteuid()==0 and Path.cwd()==Path('/opt/mirkam-line') and
-          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle']),'WRONG_CONTEXT')
+          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input']),'WRONG_CONTEXT')
     with open('/run/lock/mirkam-release.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         old,fid=layout()
         fax=health(FAX)
         check(fax[0]==fid,'FAX_CHANGED')
+        if sys.argv[1]=='--update-input':
+            check(sys.stdin.isatty(),'TTY_REQUIRED')
+            verify_enabled(old)
+            base=inspect(old)['Image']
+            source={f:git('show',REV+':'+f) for f in FILES}
+            tests={f:git('show',REV+':'+f) for f in TESTS}
+            target=git('cat-file','blob','d5946fe0ecbfc269fa2380497a7a0219b9251f2e')
+            tests[TESTS[-1]]=git('cat-file','blob','885df728d7b47b1878631820174cd50b2c5e62fe')
+            current=isolated(base,'cat /app/'+FILES[-1])
+            if current==target:
+                print('INPUT_UPDATE_ALREADY_INSTALLED')
+                return
+            for f in FILES:
+                check(isolated(base,'cat /app/'+f)==source[f],'INSTALLED_SOURCE_DIFFERS')
+            source[FILES[-1]]=target
+            image=build(base,source,tests)
+            check(layout()==(old,fid) and health(FAX)==fax,'LAYOUT_DRIFT')
+            if input('Brief app restart. Only when idle, type UPDATE: ')!='UPDATE':
+                print('NO_SERVICE_CHANGE')
+                return
+            install(old,image,fax,enable=True,upgrade=True)
+            print('INPUT_UPDATE_INSTALLED')
+            return
         if sys.argv[1]=='--enable-idle':
             image=inspect(old)['Image']
             verify(image,*({f:git('show',REV+':'+f) for f in group} for group in (FILES,TESTS)))
