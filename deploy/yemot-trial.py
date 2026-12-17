@@ -1,5 +1,5 @@
 """Time-limited direct root trial. Detached service, manual start only; no production data."""
-import fcntl,getpass,json,os,re,secrets,socket,stat,subprocess,sys,tempfile,time,warnings
+import select,fcntl,getpass,json,os,re,secrets,socket,stat,subprocess,sys,tempfile,time,warnings
 from pathlib import Path
 
 BACKUP='c805bd2b8d8e391d761d5050f83d081f6669dcbc'
@@ -7,6 +7,7 @@ SETTINGS='e4f3a4dadb369dbc805805fb9b4f9047f4cc9b64'
 HTTPS='02c6fedc72d7b5363123af8888238e16a4cd2194'
 REV='3b7e6f1017d6b3797015cf0a3f4129f2bddc670b'
 SECONDS=180
+START_WAIT=300
 
 def check(value):
     if not value:raise ValueError('TRIAL_CHECK_FAILED')
@@ -100,7 +101,13 @@ def serve(peer):
             payload=''.join(k+'='+v+'\n' for k,v in fields.items()).encode('ascii')
             # Verify that the human is still present before the first mutation.
             peer.sendall(b'READY\n')
-            check(stream.readline(16)==b'START\n')
+            peer.settimeout(START_WAIT+5)
+            try:answer=stream.readline(16)
+            except TimeoutError:answer=b'EXPIRED\n'
+            if answer!=b'START\n':
+                report('START_EXPIRED_NO_CHANGE' if answer==b'EXPIRED\n' else 'CANCELLED_NO_CHANGE')
+                return
+            peer.settimeout(60)
             def wait():
                 peer.sendall(('CALL_NOW '+str(code)+' '+str(pin)+'\n').encode())
                 peer.settimeout(SECONDS)
@@ -133,16 +140,20 @@ def start():
                         '--working-directory=/opt/mirkam-line','--property=LimitCORE=0',
                         '/usr/bin/python3','-I',str(script),'--worker',path],check=True)
         with server.accept()[0] as peer,peer.makefile('rb') as stream:
-            peer.settimeout(180)
+            peer.settimeout(START_WAIT+60)
             peer.sendall((key+'\n').encode())
             for raw in stream:
                 msg=raw.decode().strip()
                 if msg=='READY':
-                    check(input('All callers switch to demo for up to 3 minutes. Type START within 60s: ')=='START')
-                    peer.sendall(b'START\n')
+                    print('All callers switch to demo for up to 3 minutes. Type START within 5 minutes:',flush=True)
+                    ready=select.select([sys.stdin,peer],[],[],START_WAIT)[0]
+                    if peer in ready:continue
+                    if not ready:peer.sendall(b'EXPIRED\n')
+                    elif sys.stdin.readline().strip()=='START':peer.sendall(b'START\n')
+                    else:peer.sendall(b'CANCEL\n')
                 elif msg.startswith('CALL_NOW '):
                     print(msg,flush=True)
-                    import select
+                    print('Press Enter after your call to restore the menu.',flush=True)
                     if select.select([sys.stdin],[],[],SECONDS-1)[0]:
                         sys.stdin.readline()
                         peer.sendall(b'E')
