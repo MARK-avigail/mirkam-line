@@ -1,9 +1,9 @@
 """Build from the installed image, test without real data. Installation requires explicit --install-idle."""
-import fcntl,io,json,os,re,secrets,shutil,sqlite3,subprocess,sys,tarfile,tempfile,time
+import stat,http.client,fcntl,io,json,os,re,secrets,shutil,sqlite3,subprocess,sys,tarfile,tempfile,time
 from pathlib import Path
 BASE='23b9c85e498577c9fd731c8de42e5897ad33a497'
 REV='dc3583bec7383aa18ca54fcbad23bbc8de29b3c2'
-LAYOUT='3c8967abe62788b33e8cf99371b8bbaffa686828'
+LAYOUT='b9d26c09932133346c5cd2558f2cbce546692edf'
 FILES=['src/mirkam/'+f+'.js' for f in ('http','yemot','yemot-line')]
 TESTS=['scripts/yemot-line-http.mjs','scripts/mirkam-tests/yemot-line.test.js']
 APP='mirkam-line'
@@ -105,7 +105,52 @@ def backup():
         check(conn.execute('PRAGMA integrity_check').fetchall()==[('ok',)],'BACKUP_FAILED')
     print('BACKUP_VERIFIED',root,flush=True)
 
-def install(old,image,fax):
+def member_config():
+    meta=PRIVATE.lstat()
+    check(stat.S_ISDIR(meta.st_mode) and meta.st_uid==os.geteuid() and
+          not meta.st_mode&0o022,'PRIVATE_FOLDER_REVIEW')
+    path=PRIVATE/'member.env'
+    if not os.path.lexists(path):
+        with tempfile.NamedTemporaryFile(dir=PRIVATE) as f:
+            os.fchmod(f.fileno(),0o600)
+            f.write(('YEMOT_MEMBER_MENU_ENABLED=yes\nYEMOT_MEMBER_MENU_TOKEN='+secrets.token_hex(32)+'\n').encode())
+            f.flush()
+            os.fsync(f.fileno())
+            os.link(f.name,path)
+    info=path.lstat()
+    check(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and not info.st_mode&0o077,
+          'MEMBER_FILE_REVIEW')
+    raw=path.read_bytes()
+    check(re.fullmatch(rb'YEMOT_MEMBER_MENU_ENABLED=yes\nYEMOT_MEMBER_MENU_TOKEN=[a-f0-9]{64}\n',raw),
+          'MEMBER_CONFIG_REVIEW')
+    return raw.decode('ascii').splitlines()
+
+def external_check(status):
+    # Check TLS and the route without transmitting the secret or starting a session.
+    conn=http.client.HTTPSConnection('mirkam-line.159-195-86-97.sslip.io',timeout=8)
+    try:
+        conn.request('POST','/api/yemot/line',b'ApiCallId=anonymous-check',
+                     {'Content-Type':'application/x-www-form-urlencoded'})
+        r=conn.getresponse()
+        check(r.status==status and r.getheader('Content-Type','').startswith('text/plain') and
+              r.read(1)==b'','HTTPS_GUARD_FAILED')
+    finally:conn.close()
+
+def verify_enabled(cid):
+    # An authenticated hangup for a random nonexistent call is a no-op.
+    docker('exec',cid,'node','-e',"""(async()=>{
+      const url='http://127.0.0.1:3000/api/yemot/line';
+      const key=process.env.YEMOT_MEMBER_MENU_TOKEN;
+      for(const [BridgeToken,status] of [['invalid',403],[key,200]]){
+        const body=new URLSearchParams({ApiCallId:require('crypto').randomUUID(),BridgeToken,hangup:'yes'});
+        const r=await fetch(url,{method:'POST',body,redirect:'error'});
+        if(r.status!==status || !r.headers.get('content-type')?.startsWith('text/plain') || await r.text())process.exit(1);
+      }
+    })().catch(()=>process.exit(1))""")
+    external_check(403)
+    print('MEMBER_AUTH_OK_HTTPS_DENIES_ANONYMOUS',flush=True)
+
+def install(old,image,fax,enable=False):
     import signal
     meta=inspect(old)
     config=meta['Config']
@@ -120,6 +165,13 @@ def install(old,image,fax):
     args=['--env-file',str(PRIVATE/'runtime.env')]
     if (PRIVATE/'yemot.env').is_file() and not any(x.startswith('YEMOT_BRIDGE_TOKEN=') for x in (PRIVATE/'runtime.env').read_text().splitlines()):
         args+=['--env-file',str(PRIVATE/'yemot.env')]
+    additions=[]
+    if enable:
+        check(meta['Image']==image and not any(k.startswith('YEMOT_MEMBER_MENU_') for k in env),
+              'MEMBER_SETTINGS_CONFLICT')
+        additions=member_config()
+        check(additions[1].split('=',1)[1] not in env.values(),'MEMBER_SECRET_CONFLICT')
+        args+=['--env-file',str(PRIVATE/'member.env')]
     suffix=secrets.token_hex(8)
     previous=APP+'-before-'+suffix
     new=docker('create','--name',APP+'-candidate-'+suffix,'--restart','unless-stopped',*args,
@@ -128,7 +180,7 @@ def install(old,image,fax):
     started=False
     try:
         candidate=inspect(new)
-        check(sorted(config['Env'])==sorted(candidate['Config']['Env']) and
+        check(sorted(config['Env']+additions)==sorted(candidate['Config']['Env']) and
               all(config.get(k)==candidate['Config'].get(k) for k in
                   ('Cmd','Entrypoint','User','Healthcheck','WorkingDir','Labels','StopSignal'))
               and meta['Mounts']==candidate['Mounts'],'CONTAINER_DRIFT')
@@ -143,10 +195,12 @@ def install(old,image,fax):
         docker('rename',new,APP)
         docker('start',new)
         wait_healthy(new)
-        docker('exec',new,'node','-e',"""(async()=>{
-          const r=await fetch('http://127.0.0.1:3000/api/yemot/line',{method:'POST'});
-          if(r.status!==503||!(r.headers.get('content-type')||'').startsWith('text/plain'))process.exit(1);
-        })().catch(()=>process.exit(1))""")
+        if enable:verify_enabled(new)
+        else:
+            docker('exec',new,'node','-e',"""(async()=>{
+              const r=await fetch('http://127.0.0.1:3000/api/yemot/line',{method:'POST'});
+              if(r.status!==503||!(r.headers.get('content-type')||'').startsWith('text/plain'))process.exit(1);
+            })().catch(()=>process.exit(1))""")
         check(layout()==(new,fax[0]) and health(FAX)==fax,'POST_INSTALL_REVIEW')
     except BaseException:
         if not started:
@@ -161,16 +215,27 @@ def install(old,image,fax):
             print('PREVIOUS_APP_HEALTHY',flush=True)
         except Exception:raise Stop('URGENT_RESTART_UNCONFIRMED') from None
         raise
-    print('ADAPTER_INSTALLED_DISABLED_APP_FAX_HEALTHY_NO_ROUTING',previous)
+    print('MEMBER_MENU_ENABLED_APP_FAX_HEALTHY_NO_ROUTING' if enable else
+          'ADAPTER_INSTALLED_DISABLED_APP_FAX_HEALTHY_NO_ROUTING',previous)
 
 def main():
     check(os.geteuid()==0 and Path.cwd()==Path('/opt/mirkam-line') and
-          sys.argv[1:] in (['--prepare'],['--install-idle']),'WRONG_CONTEXT')
+          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle']),'WRONG_CONTEXT')
     with open('/run/lock/mirkam-release.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         old,fid=layout()
         fax=health(FAX)
         check(fax[0]==fid,'FAX_CHANGED')
+        if sys.argv[1]=='--enable-idle':
+            image=inspect(old)['Image']
+            verify(image,*({f:git('show',REV+':'+f) for f in group} for group in (FILES,TESTS)))
+            external_check(503)
+            check(sys.stdin.isatty(),'TTY_REQUIRED')
+            print('INSTALLED_IMAGE_VERIFIED_HTTPS_DISABLED',flush=True)
+            if input('Brief app restart. Only when idle, type ENABLE: ')=='ENABLE':
+                install(old,image,fax,enable=True)
+            else:print('NO_SERVICE_CHANGE')
+            return
         image=prepare(inspect(old)['Image'])
         check(layout()==(old,fid) and health(FAX)==fax,'LAYOUT_DRIFT')
         print('MEMBER_IMAGE_VERIFIED',flush=True)
