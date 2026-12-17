@@ -69,7 +69,9 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
   const purge=()=>{for(const s of active.values())if(s.until<=now())close(s);};
   function ask(s,text,mode,n=1){
     s.field=field();s.mode=mode;s.n=n;
-    s.out='read=t-'+clean(text)+'='+s.field+',no,'+n+','+n+',30,No';
+    // Sanitize each utterance before adding the provider's message separator.
+    const speech=(Array.isArray(text)?text:[text]).map(clean).filter(Boolean).join('.t-');
+    s.out='read=t-'+speech+'='+s.field+',no,'+n+','+n+',30,No';
     return s.out;
   }
   function requireUser(s,c){
@@ -144,8 +146,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         if(c.phase==='processing')return ask(s,'העיבוד נמשך, לבדיקה הקישו 1, לחזרה 8','keys');
         const n=Number(xml.match(/<Gather[^>]*numDigits="([16])"/)?.[1]);
         if(!n||!text)fail();
-        const intro=c.phase==='login-code'&&!s.field?'קו בדיקה, השתמשו בנתוני דמה בלבד, ':'';
-        return ask(s,intro+text,'keys',n);
+        if(c.phase==='login-code'&&!s.field)
+          return ask(s,['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
+            'הקישו קוד משתמש לבדיקה בלבד, שש ספרות'],'keys',n);
+        // Keep menu labels and digits from createVoice, with a break after each option.
+        if(c.phase==='main')return ask(s,text.split(/(?<=הקישו [1-5]) +/u),'keys',n);
+        return ask(s,text,'keys',n);
       }
       if(!xml.includes('<Redirect'))fail();
       prefix=text;suffix='';data={CallSid:s.id};
