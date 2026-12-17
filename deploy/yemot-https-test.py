@@ -49,7 +49,10 @@ def find_routes():
 def temporary(port,test):
     path=find_routes()
     original,tag=admin('GET',path)
-    require(tag and isinstance(original,list) and original,'CADDY_CONDITIONAL_UPDATE_REQUIRED')
+    require(isinstance(original,list) and original and all(isinstance(r,dict) for r in original),
+            'CADDY_ROUTES_REVIEW')
+    require(not any(str(r.get('@id','')).startswith('ml-test-') for r in original),
+            'PREVIOUS_TEST_ROUTE_REVIEW')
     require(PATH not in json.dumps(original),'EXISTING_ROUTE_REVIEW')
     proof=secrets.token_hex(24)
     uid='ml-test-'+secrets.token_hex(12)
@@ -57,7 +60,15 @@ def temporary(port,test):
            'header':{'X-Mirkam-Test':[proof]}}],
            'handle':[{'handler':'reverse_proxy','upstreams':[{'dial':'127.0.0.1:'+str(port)}]}],
            'terminal':True}
+    if not tag:
+        # Older Caddy has no conditional writes. Re-read immediately before
+        # insert and refuse any observed drift. This is not an atomic lock.
+        require(find_routes()==path,'CADDY_HOST_CHANGED')
+        fresh,tag=admin('GET',path)
+        require(fresh==original,'CADDY_ROUTES_CHANGED')
+        print('CADDY_RECHECKED_INSERT_ONLY',flush=True)
     try:
+        # Caddy PUT on an array inserts; never PATCH the full collection.
         admin('PUT',path+'/0',route,tag)
         current,_=admin('GET',path)
         require(current==[route]+original,'CADDY_VERIFY_FAILED')
@@ -66,8 +77,11 @@ def temporary(port,test):
         # Delete only this specific test route. Never restore an old config over another change.
         try:
             current,etag=admin('GET',path)
-            if any(r.get('@id')==uid for r in current):
-                require(etag,'CLEANUP_REVIEW')
+            owned=[r for r in current if r.get('@id')==uid]
+            if owned:
+                require(owned==[route] and (not tag or etag),'CLEANUP_REVIEW')
+                # Look up the immutable random id, never delete by array index.
+                require(admin('GET','/id/'+uid)[0]==route,'CLEANUP_REVIEW')
                 admin('DELETE','/id/'+uid,etag=etag)
             restored,_=admin('GET',path)
             require(not any(r.get('@id')==uid for r in restored),'CLEANUP_REVIEW')
