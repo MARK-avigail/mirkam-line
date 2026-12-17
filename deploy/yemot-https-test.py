@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import urllib.parse
@@ -46,6 +47,16 @@ def find_routes():
     require(len(paths)==1,'CADDY_HOST_REVIEW')
     return paths[0]
 
+def menu_proxy(port):
+    # Scope failure handling to this one isolated route. Keep 4xx authorization failures.
+    end=[{'handle':[{'handler':'static_response','status_code':200,
+         'headers':{'Content-Type':['text/plain; charset=utf-8'],'Cache-Control':['no-store']},
+         'body':'go_to_folder=hangup'}]}]
+    proxy={'handler':'reverse_proxy','upstreams':[{'dial':'127.0.0.1:'+str(port)}],
+           'transport':{'protocol':'http','dial_timeout':'1s','response_header_timeout':'3s'},
+           'handle_response':[{'match':{'status_code':[5]},'routes':end}]}
+    return {'handler':'subroute','routes':[{'handle':[proxy]}],'errors':{'routes':end}}
+
 def temporary(port,test):
     path=find_routes()
     original,tag=admin('GET',path)
@@ -58,7 +69,7 @@ def temporary(port,test):
     uid='ml-test-'+secrets.token_hex(12)
     route={'@id':uid,'match':[{'host':[HOST],'method':['POST'],'path':[PATH],
            'header':{'X-Mirkam-Test':[proof]}}],
-           'handle':[{'handler':'reverse_proxy','upstreams':[{'dial':'127.0.0.1:'+str(port)}]}],
+           'handle':[menu_proxy(port)],
            'terminal':True}
     if not tag:
         # Older Caddy has no conditional writes. Re-read immediately before
@@ -127,6 +138,16 @@ def verify(proof,credentials):
         send()
     print('HTTPS_ORIGINAL_MENU_1_5_OK')
 
+def verify_outage():
+    # Reserve a port without listening. No live service is stopped.
+    def probe(proof):
+        reply=https('POST',PATH,proof,{'ApiCallId':'isolated-outage'})
+        require(reply==(200,'text/plain; charset=utf-8',b'go_to_folder=hangup'),'OUTAGE_CHECK_FAILED')
+    with socket.socket() as reserved:
+        reserved.bind(('127.0.0.1',0))
+        temporary(reserved.getsockname()[1],probe)
+    print('HTTPS_OUTAGE_HANGUP_OK')
+
 def module(sha):
     env={'__name__':'private_check'}
     data=subprocess.check_output(['git','--no-replace-objects','cat-file','blob',sha],stderr=subprocess.DEVNULL)
@@ -142,15 +163,11 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         before=stage['containers']()
         require(https('GET','/health')[0]==200,'HEALTH_BEFORE_FAILED')
-        name=helper['NAME']
-        cid=run('docker','ps','--no-trunc','-q','--filter','name=^/'+name+'$').decode().strip()
-        created=False
-        if not cid:
-            data=stage['bundle']()
-            archive=stage['PRIVATE']/('line-test-'+stage['REV']+'.tar')
-            require(not archive.is_symlink() and archive.read_bytes()==data,'PACKAGE_CHANGED')
-            cid=helper['launch'](run,before[0][1],data,helper['blob'](helper['LISTENER']))
-            created=True
+        stage['REV']='3b7e6f1017d6b3797015cf0a3f4129f2bddc670b'
+        helper['NAME']='mirkam-outage-'+secrets.token_hex(8)
+        data=stage['bundle']()
+        stage['verify'](before[0][1],data)
+        cid=helper['launch'](run,before[0][1],data,helper['blob'](helper['LISTENER']))
         try:
             require(re.fullmatch('[0-9a-f]{64}',cid),'INSTANCE_UNCONFIRMED')
             require(run('docker','inspect','--format','{{.Image}}',cid).decode().strip()==before[0][1],'IMAGE_CHANGED')
@@ -161,7 +178,8 @@ def main():
             helper['check'](port,*credentials)
             temporary(port,lambda proof:verify(proof,credentials))
         finally:
-            if created:run('docker','rm','-f',cid)
+            run('docker','rm','-f',cid)
+        verify_outage()
         require(before==stage['containers']() and https('GET','/health')[0]==200,'CHECK_SERVICE_STATE')
         print('APP_FAX_HEALTHY_NO_PBX_CHANGE')
 
