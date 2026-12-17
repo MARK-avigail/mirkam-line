@@ -166,7 +166,14 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     try {requireUser(s,call(sid));} catch {close(s);return stop;}
     if(s.pending)return s.pending;
     const values=s.field?form.getAll(s.field):[];
-    if(s.field&&!values.length)return s.out;
+    // Allow two transport retries per question. A repeated root callback
+    // without an answer must not replay a login or menu prompt forever.
+    if(s.field&&!values.length){
+      if(s.replays>=2){close(s);return stop;}
+      s.replays++;
+      return s.out;
+    }
+    s.replays=0;
     if(values.length>1){close(s);return stop;}
     s.pending=advance(s,values[0]).catch(()=>{
       if(!s.closed)close(s);
