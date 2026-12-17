@@ -29,11 +29,15 @@ async function form(req) {
   return new URLSearchParams(decoder.decode(Buffer.concat(chunks)));
 }
 
-export async function yemotIncoming(req, res, pilot) {
+export async function yemotIncoming(req, res, pilot, line=false) {
   if (req.method !== 'POST') return reply(res, 405);
 
-  const secret = (pilot ? process.env.YEMOT_PILOT_TOKEN : process.env.YEMOT_BRIDGE_TOKEN) || '';
-  if (pilot && (!process.env.YEMOT_PILOT_USER_ID || secret === process.env.YEMOT_BRIDGE_TOKEN ||
+  const secret = (line ? process.env.YEMOT_LINE_TOKEN : pilot ? process.env.YEMOT_PILOT_TOKEN : process.env.YEMOT_BRIDGE_TOKEN) || '';
+  if (line && (!pilot || !process.env.YEMOT_LINE_TEST_USER_ID ||
+      process.env.YEMOT_LINE_TEST_ENABLED!=='yes' || process.env.MIRKAM_ENTRY_PROMPT?.trim() ||
+      [process.env.YEMOT_PILOT_TOKEN,process.env.YEMOT_BRIDGE_TOKEN,process.env.YEMOT_API_TOKEN,
+       process.env.VOICE_ELEMENTS_BRIDGE_TOKEN,process.env.MIRKAM_ADMIN_TOKEN].includes(secret))) return reply(res,503);
+  if (!line && pilot && (!process.env.YEMOT_PILOT_USER_ID || secret === process.env.YEMOT_BRIDGE_TOKEN ||
       secret === process.env.VOICE_ELEMENTS_BRIDGE_TOKEN)) return reply(res, 503);
   if (!tokenPattern.test(secret)) return reply(res, 503);
   const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
