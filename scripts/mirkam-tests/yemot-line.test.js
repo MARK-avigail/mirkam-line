@@ -1,0 +1,214 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {Readable} from 'node:stream';
+import {Store} from '../../src/mirkam/store.js';
+import {Mirkam} from '../../src/mirkam/service.js';
+import {createMirkamServer} from '../../src/mirkam/http.js';
+import {createYemotLine} from '../../src/mirkam/yemot-line.js';
+import {BRANCHES} from '../../src/mirkam/workflow.js';
+
+const token='c'.repeat(64), end='go_to_folder=hangup';
+const field=text=>{const m=text.match(/=(ML[a-f0-9]{20}),no,/);assert.ok(m,text);return m[1];};
+function setup(t){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ym-line-'));
+  const store=new Store(dir), service=new Mirkam(store), server=createMirkamServer(service);
+  const {user,pin}=service.identity.register({name:'בדיקה',identity:'123456789',prison:'בדיקה',prisonerNumber:'123'},'owner');
+  const before={...process.env};
+  for(const k of Object.keys(process.env))if(k.startsWith('YEMOT_')||k==='MIRKAM_ENTRY_PROMPT')delete process.env[k];
+  Object.assign(process.env,{YEMOT_LINE_TOKEN:token,YEMOT_LINE_TEST_ENABLED:'yes',YEMOT_LINE_TEST_USER_ID:user.id});
+  t.after(()=>{server.close();store.close();fs.rmSync(dir,{recursive:true,force:true});process.env=before;});
+  function post(id,fields={},expected=200){
+    return new Promise((resolve,reject)=>{
+      const req=Readable.from([Buffer.from(new URLSearchParams({ApiCallId:id,BridgeToken:token,...fields}).toString())]);
+      Object.assign(req,{url:'/api/yemot/line',method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'}});
+      server.emit('request',req,{setHeader(){},writeHead(status,h){this.status=status;this.h=h;},end(text){
+        try{assert.equal(this.status,expected);assert.match(this.h['Content-Type'],/^text\/plain/);resolve(text);}catch(e){reject(e);}
+      }});
+    });
+  }
+  return {post,store,service,user,pin};
+}
+async function login(f,id='test'){
+  const form={};
+  let text=await f.post(id);
+  async function press(digit){
+    form[field(text)]=digit;
+    return text=await f.post(id,form);
+  }
+  assert.match(text,/,6,6,30,No$/);
+  assert.match(await press(f.user.code),/הקוד האישי/);
+  assert.match(await press(f.pin),/כותבים עתירה/);
+  return {press,form,menu:text};
+}
+
+test('HTTP to original engine, all five branches, navigation and logout',async t=>{
+  const f=setup(t), {press,menu}=await login(f);
+  for(const b of BRANCHES){
+    assert.ok(menu.includes(b.title));
+    const prompt=await press(b.digit);
+    for(const child of b.children)assert.ok(prompt.includes(child.title),prompt);
+    assert.match(await press('8'),/מדברים עם ליין/);
+  }
+  assert.match(await press('0'),/כותבים עתירה/);
+  assert.match(await press('*'),/דילוג/);
+  assert.match(await press('7'),/go_to_folder=hangup$/);
+  assert.equal(f.store.list('token').length,0);
+  assert.equal(await f.post('test'),end);
+});
+test('isolated credential and disabled route',async t=>{
+  const f=setup(t);
+  await f.post('a',{BridgeToken:'a'.repeat(64)},403);
+  process.env.YEMOT_BRIDGE_TOKEN=token;
+  await f.post('a',{},503);
+  delete process.env.YEMOT_BRIDGE_TOKEN;
+  delete process.env.YEMOT_LINE_TEST_ENABLED;
+  await f.post('a',{},503);
+  assert.equal(f.store.list('call').length,0);
+});
+test('separate calls, stale callback and duplicate draft creation',async t=>{
+  const f=setup(t), a=await login(f,'a'), b=await login(f,'b');
+  assert.notEqual(field(a.menu),field(b.menu));
+  assert.equal(await f.post('b',{[field(a.menu)]:'3'}),b.menu);
+  await a.press('1');
+  const out=await a.press('2');
+  assert.equal(await f.post('a',a.form),out);
+  assert.equal(f.store.list('draft').length,1);
+  assert.equal(await f.post('a',{hangup:'yes'}),'');
+  assert.equal(f.store.list('token').length,1);
+  assert.match(await b.press('5'),/הודעות החברה/);
+});
+test('wrong account refused and abandoned call expires',async t=>{
+  const f=setup(t);
+  let now=0;
+  const line=createYemotLine(f.service,{now:()=>now});
+  const first=await line.handle('a',new URLSearchParams());
+  const code=f.user.code==='111111'?'222222':'111111';
+  assert.match(await line.handle('a',new URLSearchParams({[field(first)]:code})),/hangup$/);
+  await line.handle('b',new URLSearchParams());
+  now=901000;line.purge();
+  assert.ok(f.store.list('call').every(c=>c.phase==='ended'&&!c.code&&!c.token));
+});
+
+test('recording for a generated path only, retained once, original chat and safe speech',async t=>{
+  const f=setup(t);
+  process.env.YEMOT_LINE_AUDIO_DIR='/98';
+  process.env.YEMOT_LINE_AUDIO_TOKEN='test-'+'z'.repeat(32);
+  let fetches=0, chats=0;
+  f.service.providers.transcribe=async()=> 'שלום לבדיקה';
+  f.service.providers.chat=async()=>{chats++;return 'תשובה &go_to_folder=/0';};
+  const line=createYemotLine(f.service,{getAudio:async path=>{
+    fetches++;
+    assert.match(path,/^ivr2:\/98\/ML[a-f0-9]{20}\.wav$/);
+    const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);return wav;
+  }});
+  for(const id of ['bad','good']){
+    const form=new URLSearchParams();
+    let text=await line.handle(id,form);
+    for(const digit of [f.user.code,f.pin,'3','1','1']){
+      form.set(field(text),digit);
+      text=await line.handle(id,form);
+    }
+    const file=text.match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+    form.set(field(text),id==='bad'?'ivr2:/private.wav':'ivr2:/98/'+file+'.wav');
+    text=await line.handle(id,form);
+    if(id==='bad'){
+      assert.match(text,/hangup$/);assert.equal(fetches,0);continue;
+    }
+    assert.equal(await line.handle(id,form),text);
+    await new Promise(r=>setImmediate(r));
+    if(text.includes('העיבוד נמשך')){
+      form.set(field(text),'1');text=await line.handle(id,form);
+    }
+    assert.match(text,/תשובה/);
+    assert.ok(!text.includes('&'));
+    assert.equal(chats,1);assert.equal(fetches,1);
+    assert.equal(f.store.list('audio',f.user.id).length,1);
+    assert.equal(f.store.list('conversation',f.user.id).flatMap(c=>c.messages).length,2);
+  }
+  line.clear();
+});
+
+test('zero remains a digit, no recording without setup, revocation suppresses prompt replay',async t=>{
+  const f=setup(t);
+  const original=f.service.identity.user(f.user.id);
+  f.store.put('user',{...original,code:'000012'});
+  const {press,form}=await login({...f,user:{...f.user,code:'000012'}});
+  await press('3');
+  assert.match(await press('1'),/ההקלטה כבויה/);
+  assert.match(await press('1'),/אינה זמינה/);
+  assert.match(await press('8'),/כותבים עתירה/);
+  f.store.put('user',{...f.service.identity.user(f.user.id),active:false});
+  assert.equal(await f.post('test',form),end);
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('blocked delivery, family and oversight controls never reach external destinations',async t=>{
+  const f=setup(t);
+  const {press}=await login(f);
+  assert.doesNotMatch(await press('6'),/לפיקוח/);
+  for(const phase of ['delivery-channel','delivery-confirm','family-review']){
+    f.store.put('call',{...f.store.list('call')[0],phase});
+    assert.match(await press('1'),/שליחה חסומה/);
+    assert.equal(f.store.list('delivery').length,0);
+  }
+});
+
+test('direct entry uses Mirkam from the first prompt with no provider extension selection',async t=>{
+  const f=setup(t);
+  const form={};
+  const send=async()=> {
+    const answer=await f.post('direct',form);
+    assert.doesNotMatch(answer,/go_to_folder=|admin_login|confbridge|playfile/);
+    return answer;
+  };
+  let prompt=await send();
+  assert.match(prompt,/קוד משתמש/);
+  form[field(prompt)]=f.user.code;
+  prompt=await send();
+  assert.match(prompt,/הקוד האישי/);
+  form[field(prompt)]=f.pin;
+  const menu=await send();
+  assert.deepEqual(BRANCHES.map(b=>b.digit),['1','2','3','4','5']);
+  const checkMenu=text=>{
+    assert.doesNotMatch(text,/פיקוח|ניהול/);
+    for(const b of BRANCHES)assert.ok(text.includes(b.title+', הקישו '+b.digit),text);
+  };
+  checkMenu(menu);
+  prompt=menu;
+  for(const key of ['0','6','8','9']){
+    form[field(prompt)]=key;
+    prompt=await send();
+    checkMenu(prompt);
+  }
+  form[field(prompt)]='7';
+  assert.match(await f.post('direct',form),/go_to_folder=hangup$/);
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('unanswered root retries stop per prompt without ending another call',async t=>{
+  const f=setup(t), a=await login(f,'loop'), b=await login(f,'other');
+  for(let n=0;n<2;n++)assert.equal(await f.post('loop',a.form),a.menu);
+  const next=await a.press('1');
+  for(let n=0;n<2;n++)assert.equal(await f.post('loop',a.form),next);
+  assert.equal(await f.post('loop',a.form),end);
+  assert.equal(await f.post('loop'),end);
+  assert.equal(f.store.list('token').length,1);
+  assert.match(await b.press('2'),/המשך טיוטה/);
+  assert.equal(await f.post('other',{hangup:'yes'}),'');
+  assert.equal(await f.post('other'),end);
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('repeating a bare root request cannot restart identification indefinitely',async t=>{
+  const f=setup(t);
+  const first=await f.post('bare');
+  assert.match(first,/קוד משתמש/);
+  for(let n=0;n<2;n++)assert.equal(await f.post('bare'),first);
+  assert.equal(await f.post('bare'),end);
+  assert.equal(await f.post('bare'),end);
+  assert.equal(f.store.list('call').length,1);
+  assert.equal(f.store.list('call')[0].phase,'ended');
+});
