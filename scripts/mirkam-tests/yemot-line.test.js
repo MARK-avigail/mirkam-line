@@ -38,7 +38,7 @@ async function login(f,id='test'){
     form[field(text)]=digit;
     return text=await f.post(id,form);
   }
-  assert.match(text,/,6,6,30,No$/);
+  assert.match(text,process.env.YEMOT_MEMBER_MENU_ENABLED==='yes'?/,6,1,10,No,no,no,,,1,Ok,EMPTY,$/:/,6,6,30,No$/);
   assert.match(await press(f.user.code),/הקוד האישי/);
   assert.match(await press(f.pin),/כותבים עתירה/);
   return {press,form,menu:text};
@@ -273,6 +273,31 @@ test('member code alone never grants access and three wrong PINs close the call'
     text=await f.post('pin',{[field(text)]:f.pin==='000000'?'111111':'000000'});
     assert.doesNotMatch(text,/כותבים עתירה/);
   }
+  assert.ok(text.endsWith(end));
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('member retries silence and partial DTMF at the right step without accepting an incomplete credential',async t=>{
+  const f=setup(t);enableMemberMenu();
+  const form={};
+  let text=await f.post('dtmf');
+  const press=async value=>{
+    assert.match(text,/,6,1,10,No,no,no,,,1,Ok,EMPTY,$/);
+    form[field(text)]=value;
+    return text=await f.post('dtmf',form);
+  };
+  assert.match(await press('EMPTY'),/לא התקבלו הקשות.*קוד המשתמש/);
+  assert.match(await press('00001'),/חלק מהספרות.*קוד המשתמש/);
+  assert.match(await press(f.user.code),/הקוד האישי/);
+  assert.match(await press('0'),/חלק מהספרות.*הקוד האישי/);
+  assert.match(await press('EMPTY'),/לא התקבלו הקשות.*הקוד האישי/);
+  assert.equal(f.store.list('token').length,0);
+  assert.match(await press(f.pin),/כותבים עתירה/);
+});
+test('member empty callbacks stop after three attempts and never sign in',async t=>{
+  const f=setup(t);enableMemberMenu();
+  let text=await f.post('silent');
+  for(const value of ['EMPTY','','123'])text=await f.post('silent',{[field(text)]:value});
   assert.ok(text.endsWith(end));
   assert.equal(f.store.list('token').length,0);
 });
