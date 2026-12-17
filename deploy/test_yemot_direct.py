@@ -15,7 +15,7 @@ class Direct(unittest.TestCase):
         self.assertEqual(s['api_log'],'no')
         for prefix in ('','tts_'):
             self.assertEqual(s[prefix+'voice'],'Sivan')
-            self.assertEqual(s[prefix+'rate'],'-3')
+            self.assertEqual(s[prefix+'rate'],'-2')
         self.assertEqual(s['api_url_post'],'yes')
         self.assertEqual(s['api_add_0'],'BridgeToken='+token)
         self.assertTrue(s['api_link'].endswith('/api/yemot/line'))
