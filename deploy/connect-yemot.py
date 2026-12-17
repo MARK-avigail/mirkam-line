@@ -56,7 +56,8 @@ class ProviderHTTPS(urllib.request.HTTPSHandler):
         return self.do_open(ProviderConnection,req)
 
 def query(action, token, root_path='ivr2:/'):
-    if action not in ('GetSession', 'GetIVR2Dir') or root_path not in ('/', 'ivr2:', 'ivr2:/'):
+    if action not in ('GetSession', 'GetIVR2Dir') or (root_path not in ('/', 'ivr2:', 'ivr2:/')
+            and not (action=='GetIVR2Dir' and re.fullmatch(r'(?:ivr2:)?/[1-8]',root_path))):
         raise Stop('INVALID_ACTION')
     url='https://www.call2all.co.il/ym/api/'+action
     headers={'Authorization':token, 'Accept':'application/json'}
@@ -141,7 +142,7 @@ def connect(folder, system, token, ask=query):
     else:
         print('MENU_DETECTED')
 
-def inspect_menu(folder, system, ask=query, snapshot=False):
+def inspect_menu(folder, system, ask=query, snapshot=False, inventory=False):
     for path in (folder, folder/'yemot-api.env'):
         meta=path.lstat()
         directory=path==folder
@@ -171,6 +172,8 @@ def inspect_menu(folder, system, ask=query, snapshot=False):
             match=re.fullmatch(r'(?:ivr2:)?/?([0-9])/?',value)
             if match:
                 digits.add(match[1])
+    if inventory:
+        return inventory_playback(root,key,ask)
     if snapshot:
         # This is a settings snapshot, not an archive of prompts or child media.
         # Save no authentication response or provider body in the report.
@@ -237,7 +240,45 @@ def preflight(system,snapshot=False):
         raise Stop('CHECK_INCOMPLETE_NO_CHANGE')
     print('CHECKS_OK_NO_CHANGE_CALL_UNTESTED')
 
+def inventory_playback(root,key,ask):
+    # Never follow directory paths supplied by the provider into other subtrees.
+    settings=root['extIni']
+    width=str(settings.get('digits',''))
+    print('MENU_DIGITS',width if width in ('1','2','3') else 'UNCONFIRMED')
+    prefix='ivr2:/' if root.get('_requestedRoot',root['thisPath']).startswith('ivr2:') else '/'
+    groups={'NO_LISTED_CONTENT':[], 'CONTENT_PRESENT':[], 'CHECK_REQUIRED':[]}
+    empty=[]
+    for digit in '12345678':
+        entries=[item for item in root['dirs'] if item.get('name')==digit]
+        if len(entries)!=1 or entries[0].get('extType')!='playfile':
+            groups['CHECK_REQUIRED'].append(digit)
+            continue
+        child=ask('GetIVR2Dir',key,prefix+digit)
+        config=child.get('extIni')
+        if (child.get('thisPath') not in ('/'+digit,'ivr2:/'+digit)
+                or not isinstance(config,dict) or config.get('type')!='playfile'):
+            groups['CHECK_REQUIRED'].append(digit)
+            continue
+        lists=[child.get(k) for k in ('files','dirs','messages','html')]
+        if all(isinstance(v,list) and not v for v in lists[:3]):
+            empty.append(digit)
+        ini=child.get('ini')
+        if any(isinstance(v,list) and v for v in lists):
+            groups['CONTENT_PRESENT'].append(digit)
+        elif (any(not isinstance(v,list) for v in lists) or not isinstance(ini,list)
+              or any(not isinstance(f,dict) or f.get('name')!='ext.ini' for f in ini)
+              or any(v not in (None,'',False) for k,v in config.items() if k not in ('type','title'))):
+            groups['CHECK_REQUIRED'].append(digit)
+        else:
+            groups['NO_LISTED_CONTENT'].append(digit)
+    print('NO_FILES_CHILDREN_OR_MESSAGES',','.join(empty) or 'NONE')
+    for name,values in groups.items():
+        print(name,','.join(values) or 'NONE')
+    print('INVENTORY_READ_ONLY_NO_CHANGE')
+
 def main():
+    if len(sys.argv)==3 and sys.argv[1]=='--inventory' and os.geteuid()==0:
+        return inspect_menu(Path('/opt/mirkam-private'),sys.argv[2],inventory=True)
     if len(sys.argv)==3 and sys.argv[1] in ('--check','--snapshot') and os.geteuid()==0:
         return preflight(sys.argv[2],sys.argv[1]=='--snapshot')
     if len(sys.argv)!=2 or not sys.stdin.isatty() or os.geteuid()!=0:
