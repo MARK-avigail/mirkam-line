@@ -71,7 +71,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     s.field=field();s.mode=mode;s.n=n;
     // Sanitize each utterance before adding the provider's message separator.
     const speech=(Array.isArray(text)?text:[text]).map(clean).filter(Boolean).join('.t-');
-    s.out='read=t-'+speech+'='+s.field+',no,'+n+','+n+',30,No';
+    // Collect up to six digits. Let the app handle silence and partial input
+    // instead of making the provider repeat its default selection prompt.
+    const options=s.member&&n===6?'6,1,10,No,no,no,,,1,Ok,EMPTY,':n+','+n+',30,No';
+    s.out='read=t-'+speech+'='+s.field+',no,'+options;
     return s.out;
   }
   function requireUser(s,c){
@@ -111,6 +114,18 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
       data.RecordingUrl=s.record;
     }else if(value!==undefined){
       if(!c||!c.inputNonce||s.nonce!==c.inputNonce)fail();
+      if(s.member&&s.n===6&&(value==='EMPTY'||/^\d{0,5}$/.test(value))){
+        if(!['login-code','login-pin'].includes(c.phase))fail();
+        s.incomplete=(s.incomplete||0)+1;
+        if(s.incomplete>=3){
+          close(s);
+          return 'id_list_message=t-לא התקבל קוד מלא, אנא התקשרו שוב&'+stop;
+        }
+        const reason=value==='EMPTY'||!value?'לא התקבלו הקשות':'התקבלו רק חלק מהספרות';
+        const kind=c.phase==='login-pin'?'הקוד האישי':'קוד המשתמש';
+        return ask(s,reason+', הקישו שוב את כל שש הספרות של '+kind+', ללא סולמית','keys',6);
+      }
+      s.incomplete=0;
       if(s.n===6?!/^\d{6}$/.test(value):!/^([0-9*#])$/.test(value))fail();
       if(!s.member){
         if(c.phase==='login-code'&&value!==user.code)fail();
@@ -174,7 +189,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         const n=Number(xml.match(/<Gather[^>]*numDigits="([16])"/)?.[1]);
         if(!n||!text)fail();
         if(c.phase==='login-code'&&!s.field)
-          return ask(s,s.member?['שלום, הגעתם למרקם ליין','זהו תפריט מידע בלבד','הקישו קוד משתמש בן שש ספרות']:['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
+          return ask(s,s.member?'שלום, הגעתם למרקם ליין, זהו תפריט מידע בלבד, הקישו עכשיו את שש הספרות של קוד המשתמש, ללא סולמית':['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
             'הקישו קוד משתמש לבדיקה בלבד, שש ספרות'],'keys',n);
         // Keep menu labels and digits from createVoice, with a break after each option.
         if(c.phase==='main')return ask(s,text.split(/(?<=הקישו [1-5]) +/u),'keys',n);
