@@ -28,13 +28,17 @@ def helper():
     exec(compile(src,'provider','exec'),env)
     return env
 
+def upload_fields(raw):
+    # UploadTextFile uses different parameter names from DownloadFile.
+    return {'what':ROOT,'contents':raw.decode('utf-8')}
+
 def provider_io(provider,key):
     def request(action,content=None):
         require(action in ('DownloadFile','UploadTextFile'),'UNEXPECTED_ACTION')
         data={'path':ROOT}
         if action=='UploadTextFile':
             original(content)
-            data['content']=content.decode('utf-8')
+            data=upload_fields(content)
         # The pinned helper limits the destination to the provider's IPv4 TLS host.
         conn=provider['ProviderConnection']('www.call2all.co.il',443,timeout=10)
         try:
@@ -101,6 +105,10 @@ def restore(path,installed,read,write):
     raw=load_original(path)
     current=read()
     if current==raw:return 'ALREADY_ORIGINAL'
+    # Accept only a line-ending conversion of this exact unique payload.
+    if current!=installed and current.splitlines()==installed.splitlines():
+        require(b'\r' not in current.replace(b'\r\n',b''),'UNEXPECTED_NEWLINES')
+        installed=current
     require(isinstance(installed,bytes) and b'type=api' in installed.splitlines()
             and b'api_end_goto=hangup' in installed.splitlines()
             and b'api_log=no' in installed.splitlines() and current==installed and read()==installed,
