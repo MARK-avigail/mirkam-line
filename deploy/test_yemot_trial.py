@@ -70,6 +70,39 @@ class Trial(unittest.TestCase):
         self.addCleanup(stack.close)
         return tuple(stack.enter_context(s) for s in socket.socketpair())
 
+    def test_upload_contract_and_recovery(self):
+        import json
+        from unittest.mock import Mock
+        conn=Mock()
+        res=conn.getresponse.return_value
+        res.status=200
+        res.read.return_value=b'{"responseStatus":"OK"}'
+        provider={'ProviderConnection':Mock(return_value=conn),'upload_fields':backup['upload_fields'],
+                  'reason':lambda result:'PARAMETER'}
+        key='a'*32
+        demo=b'type=api\napi_end_goto=hangup\napi_log=no\n'
+        trial['install_once'](provider,key,demo)
+        _,restore=backup['provider_io'](provider,key)
+        restore(original)
+        self.assertEqual(conn.request.call_count,2)
+        for req,content in zip(conn.request.call_args_list,[demo,original]):
+            self.assertEqual(req.args[:2],('POST','/ym/api/UploadTextFile'))
+            self.assertEqual(json.loads(req.args[2]),{'what':'ivr2:/ext.ini','contents':content.decode()})
+            self.assertEqual(req.args[3]['Authorization'],key)
+        res.read.return_value=json.dumps(dict(responseStatus='ERROR',message=key)).encode()
+        with self.assertRaisesRegex(trial['UploadProblem'],'^UPLOAD_ERROR_PARAMETER$'):
+            trial['install_once'](provider,key,demo)
+
+    def test_crlf_restore(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path=backup['save'](Path(folder),lambda:original)
+            demo=b'type=api\napi_end_goto=hangup\napi_log=no\n'
+            crlf=demo.replace(b'\n',b'\r\n')
+            w=Mock()
+            backup['restore'](path,demo,Mock(side_effect=[crlf,crlf,original]),w)
+            w.assert_called_once_with(original)
+
     def test_trial(self):
         for event in ('expired','cancel','normal','timeout','disconnect','ambiguous','drift'):
             with self.subTest(event=event):self.run_trial(event)
