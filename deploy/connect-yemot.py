@@ -142,7 +142,7 @@ def connect(folder, system, token, ask=query):
     else:
         print('MENU_DETECTED')
 
-def inspect_menu(folder, system, ask=query, snapshot=False, inventory=False):
+def inspect_menu(folder, system, ask=query, snapshot=False, inventory=False, eight=False):
     for path in (folder, folder/'yemot-api.env'):
         meta=path.lstat()
         directory=path==folder
@@ -172,6 +172,8 @@ def inspect_menu(folder, system, ask=query, snapshot=False, inventory=False):
             match=re.fullmatch(r'(?:ivr2:)?/?([0-9])/?',value)
             if match:
                 digits.add(match[1])
+    if eight:
+        return backup_eight(folder,system,root,key,ask)
     if inventory:
         return inventory_playback(root,key,ask)
     if snapshot:
@@ -276,7 +278,40 @@ def inventory_playback(root,key,ask):
         print(name,','.join(values) or 'NONE')
     print('INVENTORY_READ_ONLY_NO_CHANGE')
 
+def backup_eight(folder,system,root,key,ask):
+    entries=[row for row in root['dirs'] if row.get('name')=='8']
+    if (len(entries)!=1 or entries[0].get('extType')!='playfile'
+            or str(root['extIni'].get('digits'))!='1'):
+        raise Stop('EIGHT_MENU_CHANGED')
+    prefix='ivr2:/' if root.get('_requestedRoot',root['thisPath']).startswith('ivr2:') else '/'
+    child=ask('GetIVR2Dir',key,prefix+'8')
+    settings=child.get('extIni')
+    if (child.get('thisPath') not in ('/8','ivr2:/8') or not isinstance(settings,dict)
+            or settings.get('type')!='playfile'):
+        raise Stop('EIGHT_UNVERIFIED')
+    data={'system':system,'path':'/8','extIni':settings}
+    raw=json.dumps(data,sort_keys=True,allow_nan=False).encode()
+    if key.encode() in raw:
+        raise Stop('UNEXPECTED_SECRET_IN_SETTINGS')
+    # Parsed settings only. Never claim lossless recovery of the original file.
+    with tempfile.NamedTemporaryFile(dir=folder,prefix='yemot-eight-',suffix='.json',delete=False) as out:
+        os.fchmod(out.fileno(),0o600)
+        out.write(raw)
+        out.flush()
+        os.fsync(out.fileno())
+    if json.loads(Path(out.name).read_bytes())!=data:
+        raise Stop('EIGHT_BACKUP_FAILED')
+    print('EIGHT_SETTINGS_SAVED',len(settings))
+    print('EIGHT_TYPE_ONLY' if set(settings)=={'type'} else 'EIGHT_EXTRA_SETTINGS')
+    for name in ('files','dirs','messages','html'):
+        items=child.get(name)
+        print('EIGHT_'+name.upper(),len(items) if isinstance(items,list) else 'UNKNOWN')
+    print('API_FIELDS_PRESENT' if any(k.lower().startswith('api_') for k in settings) else 'NO_API_FIELDS_LISTED')
+    print('PARSED_ONLY_NO_ROUTING_CHANGE')
+
 def main():
+    if len(sys.argv)==3 and sys.argv[1]=='--backup-eight' and os.geteuid()==0:
+        return inspect_menu(Path('/opt/mirkam-private'),sys.argv[2],eight=True)
     if len(sys.argv)==3 and sys.argv[1]=='--inventory' and os.geteuid()==0:
         return inspect_menu(Path('/opt/mirkam-private'),sys.argv[2],inventory=True)
     if len(sys.argv)==3 and sys.argv[1] in ('--check','--snapshot') and os.geteuid()==0:
