@@ -187,3 +187,28 @@ test('direct entry uses Mirkam from the first prompt with no provider extension 
   assert.match(await f.post('direct',form),/go_to_folder=hangup$/);
   assert.equal(f.store.list('token').length,0);
 });
+
+test('unanswered root retries stop per prompt without ending another call',async t=>{
+  const f=setup(t), a=await login(f,'loop'), b=await login(f,'other');
+  for(let n=0;n<2;n++)assert.equal(await f.post('loop',a.form),a.menu);
+  const next=await a.press('1');
+  for(let n=0;n<2;n++)assert.equal(await f.post('loop',a.form),next);
+  assert.equal(await f.post('loop',a.form),end);
+  assert.equal(await f.post('loop'),end);
+  assert.equal(f.store.list('token').length,1);
+  assert.match(await b.press('2'),/המשך טיוטה/);
+  assert.equal(await f.post('other',{hangup:'yes'}),'');
+  assert.equal(await f.post('other'),end);
+  assert.equal(f.store.list('token').length,0);
+});
+
+test('repeating a bare root request cannot restart identification indefinitely',async t=>{
+  const f=setup(t);
+  const first=await f.post('bare');
+  assert.match(first,/קוד משתמש/);
+  for(let n=0;n<2;n++)assert.equal(await f.post('bare'),first);
+  assert.equal(await f.post('bare'),end);
+  assert.equal(await f.post('bare'),end);
+  assert.equal(f.store.list('call').length,1);
+  assert.equal(f.store.list('call')[0].phase,'ended');
+});
