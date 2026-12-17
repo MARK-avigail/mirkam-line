@@ -3,7 +3,7 @@ import select,fcntl,getpass,json,os,re,secrets,socket,stat,subprocess,sys,tempfi
 from pathlib import Path
 
 BACKUP='33e74e6556762439d560af7e7a57226db689028c'
-SETTINGS='cf259c57e3a9c4d0250016f2d728ae97ecfd047b'
+SETTINGS='c716f23f8c6bbdfba4d5e1271557cdd30d3a9f98'
 HTTPS='02c6fedc72d7b5363123af8888238e16a4cd2194'
 REV='a26f9aebab66c1c0f2f41a1e908890a7996a79fa'
 SECONDS=180
