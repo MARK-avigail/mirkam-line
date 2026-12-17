@@ -2,7 +2,7 @@
 import select,fcntl,getpass,json,os,re,secrets,socket,stat,subprocess,sys,tempfile,time,warnings
 from pathlib import Path
 
-BACKUP='c805bd2b8d8e391d761d5050f83d081f6669dcbc'
+BACKUP='33e74e6556762439d560af7e7a57226db689028c'
 SETTINGS='e4f3a4dadb369dbc805805fb9b4f9047f4cc9b64'
 HTTPS='02c6fedc72d7b5363123af8888238e16a4cd2194'
 REV='3b7e6f1017d6b3797015cf0a3f4129f2bddc670b'
@@ -22,8 +22,17 @@ def window(b,path,expected,read,install,restore,wait,report):
     original=b['load_original'](path)
     check(read()==original and read()==original)
     try:
-        install(expected)
-        check(read()==expected)
+        try:install(expected)
+        except UploadProblem as error:
+            report(str(error))
+            raise
+        except Exception:
+            report('UPLOAD_UNCONFIRMED')
+            raise
+        returned=read()
+        if returned!=expected:
+            report('ROOT_READBACK_MISMATCH')
+            check(False)
         wait()
     finally:
         try:
@@ -40,14 +49,22 @@ def window(b,path,expected,read,install,restore,wait,report):
             report('URGENT_ROOT_RESTORE_UNCONFIRMED')
             raise
 
+class UploadProblem(Exception):pass
+
 def install_once(provider,key,payload):
     conn=provider['ProviderConnection']('www.call2all.co.il',443,timeout=10)
     try:
-        body=json.dumps({'path':'ivr2:/ext.ini','content':payload.decode('ascii')}).encode()
+        body=json.dumps(provider['upload_fields'](payload)).encode()
         conn.request('POST','/ym/api/UploadTextFile',body,
                      {'Authorization':key,'Content-Type':'application/json'})
         response=conn.getresponse()
-        check(response.status==200 and json.loads(response.read(65536)).get('responseStatus')=='OK')
+        if response.status!=200:
+            raise UploadProblem('UPLOAD_HTTP_'+str(int(response.status)))
+        result=json.loads(response.read(65536))
+        if result.get('responseStatus')!='OK':
+            status=result.get('responseStatus')
+            label=status if status in ('ERROR','FORBIDDEN','EXCEPTION') else 'OTHER'
+            raise UploadProblem('UPLOAD_'+label+'_'+provider['reason'](result))
     finally:conn.close()
 
 def line(h,fn):
@@ -82,6 +99,7 @@ def serve(peer):
     h=module(HTTPS)
     settings=module(SETTINGS)
     provider=b['helper']()
+    provider['upload_fields']=b['upload_fields']
     with peer.makefile('rb') as stream:
         key=stream.readline(514).strip().decode('ascii')
         check(re.fullmatch('[a-zA-Z0-9_.=-]{25,512}',key))
