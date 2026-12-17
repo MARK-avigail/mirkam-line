@@ -141,7 +141,80 @@ def connect(folder, system, token, ask=query):
     else:
         print('MENU_DETECTED')
 
+def inspect_menu(folder, system, ask=query):
+    for path in (folder, folder/'yemot-api.env'):
+        meta=path.lstat()
+        directory=path==folder
+        if (meta.st_uid!=os.geteuid() or meta.st_mode & (0o022 if directory else 0o077)
+                or not (stat.S_ISDIR if directory else stat.S_ISREG)(meta.st_mode)):
+            raise Stop('CHECK_PRIVATE_PERMISSIONS')
+    lines=path.read_text(encoding='ascii').splitlines()
+    cfg=dict(line.split('=',1) for line in lines)
+    key=cfg.get('YEMOT_API_TOKEN','')
+    root_path=cfg.get('YEMOT_ROOT_PATH','/')
+    if (len(cfg)!=len(lines) or not re.fullmatch(r'[a-zA-Z0-9_.=-]{25,512}',key)
+            or not re.fullmatch(r'0[0-9]{9}',system) or cfg.get('YEMOT_SYSTEM_ID')!=system):
+        raise Stop('CHECK_SAVED_CONFIGURATION')
+    if ask('GetSession',key).get('username')!=system:
+        raise Stop('WRONG_SYSTEM')
+    root=ask('GetIVR2Dir',key,root_path)
+    if (root.get('thisPath') not in ('/','ivr2:/','ivr2:') or not isinstance(root.get('extIni'),dict)
+            or root['extIni'].get('type')!='menu' or not isinstance(root.get('dirs'),list)):
+        raise Stop('UNVERIFIED_MENU')
+    digits=set()
+    for entry in root['dirs']:
+        if not isinstance(entry,dict) or not isinstance(entry.get('name'),str) or not entry['name']:
+            raise Stop('UNVERIFIED_LIST')
+        for value in (entry['name'],entry.get('what','')):
+            if not isinstance(value,str):
+                raise Stop('UNVERIFIED_LIST')
+            match=re.fullmatch(r'(?:ivr2:)?/?([0-9])/?',value)
+            if match:
+                digits.add(match[1])
+    print('MENU_CONFIRMED',len(root['dirs']))
+    print('LISTED_DIGITS',''.join(sorted(digits)) or 'NONE')
+    if len(digits)==10:
+        print('ALL_DIGITS_OCCUPIED')
+
+# Reuse the reviewed HTTPS check inside the running app. Neither token leaves
+# its existing environment except in its own authenticated HTTPS requests.
+def check_bridge():
+    import subprocess
+    source=subprocess.check_output(
+        ['git','cat-file','blob','6ec1d1142dc3a13332a117b65a118a85230ccef9'],
+        stderr=subprocess.DEVNULL,timeout=5)
+    source+=b"""
+const key=process.env.YEMOT_BRIDGE_TOKEN;
+if (!key || key===process.env.YEMOT_PILOT_TOKEN || key===process.env.VOICE_ELEMENTS_BRIDGE_TOKEN)
+  process.exit(2);
+await check('incoming',key);
+console.log('BRIDGE_PROMPT_DIGIT_HANGUP_OK');
+"""
+    result=subprocess.run(['docker','exec','-i','mirkam-line','node','--input-type=module','-'],
+                          input=source,capture_output=True,timeout=32)
+    if result.returncode or result.stdout.strip()!=b'BRIDGE_PROMPT_DIGIT_HANGUP_OK':
+        raise Stop('BRIDGE_CHECK_FAILED')
+    print('BRIDGE_PROMPT_DIGIT_HANGUP_OK')
+
+def preflight(system):
+    failed=False
+    for label,task in [('MENU',lambda:inspect_menu(Path('/opt/mirkam-private'),system)),
+                       ('BRIDGE',check_bridge)]:
+        try:
+            task()
+        except Stop as error:
+            print(error)
+            failed=True
+        except Exception:
+            print(label+'_CHECK_INCOMPLETE')
+            failed=True
+    if failed:
+        raise Stop('CHECK_INCOMPLETE_NO_CHANGE')
+    print('CHECKS_OK_NO_CHANGE_CALL_UNTESTED')
+
 def main():
+    if len(sys.argv)==3 and sys.argv[1]=='--check' and os.geteuid()==0:
+        return preflight(sys.argv[2])
     if len(sys.argv)!=2 or not sys.stdin.isatty() or os.geteuid()!=0:
         raise Stop('ROOT_TTY_REQUIRED')
     folder=Path('/opt/mirkam-private')
