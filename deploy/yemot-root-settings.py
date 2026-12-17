@@ -16,7 +16,7 @@ def direct_settings(root, bridge_token, management_token):
         raise ValueError('DEDICATED_TOKEN_REQUIRED')
     return {'type':'api','api_link':URL,'api_url_post':'yes',
             'api_add_0':'BridgeToken='+bridge_token,'api_end_goto':'hangup',
-            'voice':'Sivan','tts_voice':'Sivan','rate':'-3','tts_rate':'-3',
+            'voice':'Sivan','tts_voice':'Sivan','rate':'-2','tts_rate':'-2',
             'api_log':'no','api_phone_send':'no','api_did_send':'no',
             'api_enter_id_send':'no','api_enter_id_name_send':'no'}
 
