@@ -141,7 +141,7 @@ def connect(folder, system, token, ask=query):
     else:
         print('MENU_DETECTED')
 
-def inspect_menu(folder, system, ask=query):
+def inspect_menu(folder, system, ask=query, snapshot=False):
     for path in (folder, folder/'yemot-api.env'):
         meta=path.lstat()
         directory=path==folder
@@ -171,6 +171,31 @@ def inspect_menu(folder, system, ask=query):
             match=re.fullmatch(r'(?:ivr2:)?/?([0-9])/?',value)
             if match:
                 digits.add(match[1])
+    if snapshot:
+        # This is a settings snapshot, not an archive of prompts or child media.
+        # Save no authentication response or provider body in the report.
+        if folder.stat().st_mode & 0o077:
+            folder=Path(tempfile.mkdtemp(dir=folder,prefix='yemot-private-'))
+        data={'root':root['thisPath'],'extIni':root['extIni'],
+              'directories':[{k:entry[k] for k in ('name','what','extType') if k in entry}
+                              for entry in root['dirs']]}
+        raw=json.dumps(data,ensure_ascii=False,sort_keys=True).encode()
+        if key.encode() in raw:
+            raise Stop('UNEXPECTED_SECRET_IN_MENU')
+        with tempfile.NamedTemporaryFile(dir=folder,prefix='yemot-root-',suffix='.json',delete=False) as out:
+            os.fchmod(out.fileno(),0o600)
+            out.write(raw)
+            out.flush()
+            os.fsync(out.fileno())
+        if json.loads(Path(out.name).read_bytes())!=data:
+            raise Stop('SNAPSHOT_NOT_VERIFIED')
+        print('ROOT_SETTINGS_SAVED',out.name)
+        print('ROOT_TYPE_ONLY' if set(root['extIni'])=={'type'} else 'EXTRA_ROOT_SETTINGS')
+        for entry in root['dirs']:
+            name=entry['name']
+            if re.fullmatch('[0-9]',name):
+                kind=entry.get('extType')
+                print('DIGIT',name,kind if kind in ('menu','api','playfile','admin_login','confbridge') else 'OTHER_OR_UNKNOWN')
     print('MENU_CONFIRMED',len(root['dirs']))
     print('LISTED_DIGITS',''.join(sorted(digits)) or 'NONE')
     if len(digits)==10:
@@ -196,9 +221,9 @@ console.log('BRIDGE_PROMPT_DIGIT_HANGUP_OK');
         raise Stop('BRIDGE_CHECK_FAILED')
     print('BRIDGE_PROMPT_DIGIT_HANGUP_OK')
 
-def preflight(system):
+def preflight(system,snapshot=False):
     failed=False
-    for label,task in [('MENU',lambda:inspect_menu(Path('/opt/mirkam-private'),system)),
+    for label,task in [('MENU',lambda:inspect_menu(Path('/opt/mirkam-private'),system,snapshot=snapshot)),
                        ('BRIDGE',check_bridge)]:
         try:
             task()
@@ -213,8 +238,8 @@ def preflight(system):
     print('CHECKS_OK_NO_CHANGE_CALL_UNTESTED')
 
 def main():
-    if len(sys.argv)==3 and sys.argv[1]=='--check' and os.geteuid()==0:
-        return preflight(sys.argv[2])
+    if len(sys.argv)==3 and sys.argv[1] in ('--check','--snapshot') and os.geteuid()==0:
+        return preflight(sys.argv[2],sys.argv[1]=='--snapshot')
     if len(sys.argv)!=2 or not sys.stdin.isatty() or os.geteuid()!=0:
         raise Stop('ROOT_TTY_REQUIRED')
     folder=Path('/opt/mirkam-private')
