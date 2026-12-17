@@ -1,4 +1,4 @@
-// Isolated acceptance route. No public routing, provisioning or outbound delivery.
+// Isolated acceptance or authenticated read-only menu. No outbound delivery.
 import {createHash,randomBytes} from 'node:crypto';
 import {createVoice} from './voice.js';
 
@@ -75,6 +75,18 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     return s.out;
   }
   function requireUser(s,c){
+    if(s.member){
+      if(s.closed||s.until<=now())fail();
+      if(!c?.token){
+        if(s.uid || (c && !['login-code','login-pin','ended'].includes(c.phase)))fail();
+        return;
+      }
+      const {user}=identity.authenticate(c.token);
+      if(!user.active||user.oversight||c.userId!==user.id||
+         (s.uid && s.uid!==user.id)||!['main','branch'].includes(c.phase))fail();
+      s.uid=user.id;
+      return user;
+    }
     const user=identity.user(s.uid);
     if(s.closed||s.until<=now()||user.oversight||!user.active||
        process.env.YEMOT_LINE_TEST_USER_ID!==s.uid||
@@ -100,8 +112,16 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     }else if(value!==undefined){
       if(!c||!c.inputNonce||s.nonce!==c.inputNonce)fail();
       if(s.n===6?!/^\d{6}$/.test(value):!/^([0-9*#])$/.test(value))fail();
-      if(c.phase==='login-code'&&value!==user.code)fail();
-      if(c.phase==='login-pin'&&c.code!==user.code)fail();
+      if(!s.member){
+        if(c.phase==='login-code'&&value!==user.code)fail();
+        if(c.phase==='login-pin'&&c.code!==user.code)fail();
+      }else if(c.phase==='branch'){
+        // Permit only the original menu's read-only status and announcement actions.
+        const allowed=(c.branch==='2'&&['2','3'].includes(value))||
+                      (c.branch==='5'&&['1','2'].includes(value));
+        if(!allowed&&!['7','8','*'].includes(value))
+          return ask(s,'האפשרות עדיין לא זמינה בקו, לחזרה לתפריט הקישו 8, ליציאה 7','keys');
+      }
       if(s.mode==='no-audio'&&value==='1')
         return ask(s,'הקלטה אינה זמינה, לחזרה הקישו 8 או לסיום 7','no-audio');
       if(s.mode==='record-choice'&&value==='1'){
@@ -128,7 +148,13 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
       await voice(req,{writeHead:n=>{status=n;},end:body=>{xml=body;}});
       if(status!==200||!xml||s.closed)fail();
       c=call(s.id);
+      const signedIn=s.member&&!s.uid&&!!c.token;
       if(c.token)requireUser(s,c);
+      // The shared voice engine's recording notice does not apply to this menu.
+      if(signedIn){
+        if(!xml.includes('<Redirect')||c.phase!=='main')fail();
+        prefix='';suffix='';data={CallSid:s.id};continue;
+      }
       if(c.phase==='entry')fail(); // no unverified mapping of the optional # gate
       const text=[prefix,words(xml)].filter(Boolean).join(', ');
       if(xml.includes('<Hangup')){
@@ -139,6 +165,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         s.nonce=c.inputNonce;
         if(!s.nonce)fail();
         if(xml.includes('<Record')){
+          if(s.member)fail();
           const ready=audioConfig()&&service.providers.transcribe;
           return ask(s,text+(ready?', להקלטת דוגמה הקישו 1, לחזרה 8':
             ', ההקלטה כבויה בבדיקה, לחזרה 8 או לסיום 7'),ready?'record-choice':'no-audio');
@@ -147,7 +174,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         const n=Number(xml.match(/<Gather[^>]*numDigits="([16])"/)?.[1]);
         if(!n||!text)fail();
         if(c.phase==='login-code'&&!s.field)
-          return ask(s,['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
+          return ask(s,s.member?['שלום, הגעתם למרקם ליין','זהו תפריט מידע בלבד','הקישו קוד משתמש בן שש ספרות']:['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
             'הקישו קוד משתמש לבדיקה בלבד, שש ספרות'],'keys',n);
         // Keep menu labels and digits from createVoice, with a break after each option.
         if(c.phase==='main')return ask(s,text.split(/(?<=הקישו [1-5]) +/u),'keys',n);
@@ -158,14 +185,15 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     }
     fail();
   }
-  async function handle(id,form){
+  async function handle(id,form,member=false){
     purge();
     const sid='YM'+createHash('sha256').update(id).digest('hex').slice(0,32);
     let s=active.get(sid);
+    if(s&&s.member!==member){close(s);return stop;}
     if(form.get('hangup')==='yes'){if(s)close(s);return '';}
     if(!s){
       if(call(sid)||active.size>=2||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
-      s={id:sid,uid:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000};
+      s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000};
       active.set(sid,s);
     }
     // Never replay a prompt after access was revoked or a different test user was selected.
@@ -183,7 +211,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     if(values.length>1){close(s);return stop;}
     s.pending=advance(s,values[0]).catch(()=>{
       if(!s.closed)close(s);
-      return interrupted;
+      return s.member?stop:interrupted;
     }).finally(()=>{s.pending=null;});
     return s.pending;
   }
