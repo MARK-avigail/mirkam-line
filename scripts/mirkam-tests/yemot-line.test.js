@@ -155,3 +155,35 @@ test('blocked delivery, family and oversight controls never reach external desti
     assert.equal(f.store.list('delivery').length,0);
   }
 });
+
+test('direct entry uses Mirkam from the first prompt with no provider extension selection',async t=>{
+  const f=setup(t);
+  const form={};
+  const send=async()=> {
+    const answer=await f.post('direct',form);
+    assert.doesNotMatch(answer,/go_to_folder=|admin_login|confbridge|playfile/);
+    return answer;
+  };
+  let prompt=await send();
+  assert.match(prompt,/קוד משתמש/);
+  form[field(prompt)]=f.user.code;
+  prompt=await send();
+  assert.match(prompt,/הקוד האישי/);
+  form[field(prompt)]=f.pin;
+  const menu=await send();
+  assert.deepEqual(BRANCHES.map(b=>b.digit),['1','2','3','4','5']);
+  const checkMenu=text=>{
+    assert.doesNotMatch(text,/פיקוח|ניהול/);
+    for(const b of BRANCHES)assert.ok(text.includes(b.title+', הקישו '+b.digit),text);
+  };
+  checkMenu(menu);
+  prompt=menu;
+  for(const key of ['0','6','8','9']){
+    form[field(prompt)]=key;
+    prompt=await send();
+    checkMenu(prompt);
+  }
+  form[field(prompt)]='7';
+  assert.match(await f.post('direct',form),/go_to_folder=hangup$/);
+  assert.equal(f.store.list('token').length,0);
+});
