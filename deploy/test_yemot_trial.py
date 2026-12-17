@@ -39,7 +39,10 @@ class Trial(unittest.TestCase):
                 t.start()
                 client.sendall(b'a'*32+b'\n')
                 self.assertEqual(client.recv(512),b'READY\n',errors)
-                if event=='cancel':client.close()
+                if event=='expired':
+                    client.sendall(b'EXPIRED\n')
+                    self.assertIn(b'START_EXPIRED_NO_CHANGE',client.recv(512))
+                elif event=='cancel':client.close()
                 else:
                     client.sendall(b'START\n')
                     if event!='ambiguous':
@@ -49,7 +52,7 @@ class Trial(unittest.TestCase):
                         elif event!='timeout':client.sendall(b'E')
                 t.join(2)
                 self.assertFalse(t.is_alive())
-            if event=='cancel':self.assertEqual(writes,[])
+            if event in ('cancel','expired'):self.assertEqual(writes,[])
             elif event=='drift':
                 self.assertEqual(len(writes),1)
                 self.assertIn('URGENT_ROOT_RESTORE_UNCONFIRMED',logs.getvalue())
@@ -68,6 +71,6 @@ class Trial(unittest.TestCase):
         return tuple(stack.enter_context(s) for s in socket.socketpair())
 
     def test_trial(self):
-        for event in ('cancel','normal','timeout','disconnect','ambiguous','drift'):
+        for event in ('expired','cancel','normal','timeout','disconnect','ambiguous','drift'):
             with self.subTest(event=event):self.run_trial(event)
 if __name__=='__main__':unittest.main()
