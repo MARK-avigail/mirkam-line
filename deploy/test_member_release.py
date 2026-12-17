@@ -64,6 +64,22 @@ class Deployment(unittest.TestCase):
         self.assertEqual(self.running,{'old'})
         self.assertEqual(self.current,'old')
 
+    def test_live_update_preserves_member_config_and_rolls_back(self):
+        g=install.__globals__
+        settings=g['member_config']()
+        original=self.inspect
+        def inspect(cid):
+            row=original(cid)
+            row['Config']['Env']+=settings
+            return row
+        g['inspect']=inspect
+        g['verify_enabled']=Mock(side_effect=m['Stop']('HTTPS_GUARD_FAILED'))
+        with self.assertRaisesRegex(m['Stop'],'HTTPS_GUARD_FAILED'):
+            install('old','updated',self.fax,enable=True,upgrade=True)
+        self.assertEqual(self.running,{'old'})
+        self.assertEqual(self.current,'old')
+        self.assertEqual(g['member_config'](),settings)
+
     def test_failed_check_recovers_old(self):
         self.restore.side_effect=[m['Stop']('HEALTH_TIMEOUT'),None]
         with self.assertRaisesRegex(m['Stop'],'HEALTH_TIMEOUT'):install('old','image',self.fax)
