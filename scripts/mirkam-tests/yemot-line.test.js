@@ -165,7 +165,7 @@ test('direct entry uses Mirkam from the first prompt with no provider extension 
     return answer;
   };
   let prompt=await send();
-  assert.match(prompt,/קוד משתמש/);
+  assert.match(prompt,/^read=t-שלום, הגעתם למרקם ליין\.t-זו שיחת ניסיון עם עוזר בינה מלאכותית\.t-הקישו קוד משתמש לבדיקה בלבד, שש ספרות=/);
   form[field(prompt)]=f.user.code;
   prompt=await send();
   assert.match(prompt,/הקוד האישי/);
@@ -177,6 +177,7 @@ test('direct entry uses Mirkam from the first prompt with no provider extension 
     for(const b of BRANCHES)assert.ok(text.includes(b.title+', הקישו '+b.digit),text);
   };
   checkMenu(menu);
+  assert.equal(menu.split('.t-').length,5);
   prompt=menu;
   for(const key of ['0','6','8','9']){
     form[field(prompt)]=key;
