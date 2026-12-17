@@ -31,6 +31,18 @@ class PreflightTest(unittest.TestCase):
             self.assertEqual(calls,[('GetSession',None),('GetIVR2Dir','ivr2:/')])
             self.assertIn('ALL_DIGITS_OCCUPIED',output.getvalue())
             self.assertNotIn(key,output.getvalue())
+            menu['extIni']['api_add_0']='dummy-value'
+            with contextlib.redirect_stdout(io.StringIO()) as saved:
+                for _ in range(2):
+                    setup['inspect_menu'](folder,system,ask,snapshot=True)
+            self.assertNotIn('dummy-value',saved.getvalue())
+            self.assertNotIn(key,saved.getvalue())
+            copies=list(folder.glob('yemot-root-*.json'))
+            self.assertEqual(len(copies),2)
+            for copy in copies:
+                self.assertEqual(copy.stat().st_mode & 0o777,0o600)
+                self.assertNotIn(key,copy.read_text())
+                self.assertIn('dummy-value',copy.read_text())
             menu['extIni']['type']='api'
             with self.assertRaisesRegex(setup['Stop'],'UNVERIFIED_MENU'):
                 setup['inspect_menu'](folder,system,ask)
