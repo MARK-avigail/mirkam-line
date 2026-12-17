@@ -35,6 +35,35 @@ class Deployment(unittest.TestCase):
         if action=='start':self.running.add(args[0])
         if action=='rm':self.assertEqual(args[0],self.new)
         self.assertNotIn('fax',args)
+    def test_key_is_stable_and_private(self):
+        g=install.__globals__
+        settings=g['member_config']()
+        path=g['PRIVATE']/'member.env'
+        self.assertEqual(path.stat().st_mode&0o777,0o600)
+        self.assertEqual(g['member_config'](),settings)
+        self.assertRegex(settings[1],r'^YEMOT_MEMBER_MENU_TOKEN=[a-f0-9]{64}$')
+        layout=runpy.run_path(str(Path(__file__).with_name('check-yemot-layout.py')))
+        merged=layout['include_member_env']('ENV=dummy',settings,g['PRIVATE'])
+        self.assertEqual(merged.splitlines(),['ENV=dummy']+settings)
+        path.chmod(0o644)
+        with self.assertRaises(m['Stop']):g['member_config']()
+        with self.assertRaises(ValueError):layout['include_member_env']('',settings,g['PRIVATE'])
+
+    def test_activation_guard_failure_restarts_disabled_image(self):
+        g=install.__globals__
+        original=self.inspect
+        def inspect(cid):
+            row=original(cid)
+            row['Image']='image'
+            if cid==self.new:row['Config']['Env']+=g['member_config']()
+            return row
+        g['inspect']=inspect
+        g['verify_enabled']=Mock(side_effect=m['Stop']('HTTPS_GUARD_FAILED'))
+        with self.assertRaisesRegex(m['Stop'],'HTTPS_GUARD_FAILED'):
+            install('old','image',self.fax,enable=True)
+        self.assertEqual(self.running,{'old'})
+        self.assertEqual(self.current,'old')
+
     def test_failed_check_recovers_old(self):
         self.restore.side_effect=[m['Stop']('HEALTH_TIMEOUT'),None]
         with self.assertRaisesRegex(m['Stop'],'HEALTH_TIMEOUT'):install('old','image',self.fax)
