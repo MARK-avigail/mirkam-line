@@ -1,3 +1,4 @@
+import { createYemotLine } from './yemot-line.js';
 import { createPilot } from './yemot-pilot.js';
 import {recordingList,recordingFile} from './recordings.js';
 import {createFaxInbox} from './fax-inbox.js';
@@ -29,7 +30,7 @@ function staff(req,service){
 export function createMirkamServer(service){
   const voice=createVoice(service),voiceElements=createVoiceElements(service);
   const familyInbox=createFamilyInbox(service),faxInbox=createFaxInbox(service);
-  const pilot=createPilot(service);
+  const pilot=createPilot(service),line=createYemotLine(service);
   let pilotTimer;
   const lineBusy=new Set();
   const voiceSamples=new Map();let sampleBusy=false,sampleAttempts=0,sampleWindow=0;
@@ -40,6 +41,7 @@ export function createMirkamServer(service){
     const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
     try{
       const u=new URL(req.url,'http://localhost'),route=u.pathname,method=req.method;
+      if(route==='/api/yemot/line')return await yemotIncoming(req,res,line,true);
       if(route==='/api/yemot/pilot')return await yemotIncoming(req,res,pilot);
       if(route==='/api/yemot/incoming')return await yemotIncoming(req,res);
       if(route.startsWith('/voice-elements/'))return await voiceElements(req,res);
@@ -274,9 +276,9 @@ export function createMirkamServer(service){
   server.on('listening',()=>{familyInbox.start();faxInbox.start();});
   server.on('close',()=>{familyInbox.close();faxInbox.close();voiceElements.close();livePreview.dispose().catch(()=>console.error('LIVE_PREVIEW_CLOSE_UNCONFIRMED'));});
   server.on('listening',()=>{
-    pilotTimer=setInterval(()=>{try {pilot.purge();} catch {console.error('Pilot cleanup failed');}},15000);
+    pilotTimer=setInterval(()=>{try {pilot.purge();line.purge();} catch {console.error('Pilot cleanup failed');}},15000);
     pilotTimer.unref();
   });
-  server.on('close',()=>{clearInterval(pilotTimer);if(!service.store.closed)pilot.clear();});
+  server.on('close',()=>{clearInterval(pilotTimer);if(!service.store.closed){pilot.clear();line.clear();}});
   return server;
 }
