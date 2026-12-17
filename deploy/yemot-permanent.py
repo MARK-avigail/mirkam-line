@@ -72,7 +72,7 @@ def probe(h, token):
     try:
         code, mime, body = send()
         require(code == 200 and mime.startswith('text/plain') and body.startswith(b'read=t-')
-                and 'תפריט מידע בלבד'.encode() in body and re.search(rb'=ML[a-f0-9]{20},no,6,6,', body),
+                and 'תפריט מידע בלבד'.encode() in body and re.search(rb'=ML[a-f0-9]{20},no,6,(?:6,30,No|1,10,No,no,no,,,1,Ok,EMPTY,)$', body),
                 'PROMPT_UNAVAILABLE')
     finally:
         form['hangup'] = 'yes'
