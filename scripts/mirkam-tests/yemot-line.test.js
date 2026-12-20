@@ -119,7 +119,7 @@ test('recording for a generated path only, retained once, original chat and safe
     }
     assert.equal(await line.handle(id,form),text);
     await new Promise(r=>setImmediate(r));
-    if(text.includes('העיבוד נמשך')){
+    if(text.includes('עוד רגע, להמשך')){
       form.set(field(text),'1');text=await line.handle(id,form);
     }
     assert.match(text,/תשובה/);
@@ -137,7 +137,7 @@ test('zero remains a digit, no recording without setup, revocation suppresses pr
   f.store.put('user',{...original,code:'000012'});
   const {press,form}=await login({...f,user:{...f.user,code:'000012'}});
   await press('3');
-  assert.match(await press('1'),/ההקלטה כבויה/);
+  assert.match(await press('1'),/ההקלטה אינה זמינה/);
   assert.match(await press('1'),/אינה זמינה/);
   assert.match(await press('8'),/כותבים עתירה/);
   f.store.put('user',{...f.service.identity.user(f.user.id),active:false});
@@ -151,7 +151,7 @@ test('blocked delivery, family and oversight controls never reach external desti
   assert.doesNotMatch(await press('6'),/לפיקוח/);
   for(const phase of ['delivery-channel','delivery-confirm','family-review']){
     f.store.put('call',{...f.store.list('call')[0],phase});
-    assert.match(await press('1'),/שליחה חסומה/);
+    assert.match(await press('1'),/השליחה אינה זמינה כרגע/);
     assert.equal(f.store.list('delivery').length,0);
   }
 });
@@ -165,7 +165,7 @@ test('direct entry uses Mirkam from the first prompt with no provider extension 
     return answer;
   };
   let prompt=await send();
-  assert.match(prompt,/^read=t-שלום, הגעתם למרקם ליין\.t-זו שיחת ניסיון עם עוזר בינה מלאכותית\.t-הקישו קוד משתמש לבדיקה בלבד, שש ספרות=/);
+  assert.match(prompt,/^read=t-ברוכים הבאים למרקם ליין\.t-הקישו קוד משתמש בן שש ספרות=/);
   form[field(prompt)]=f.user.code;
   prompt=await send();
   assert.match(prompt,/הקוד האישי/);
@@ -227,8 +227,8 @@ test('member menu authenticates concurrent users independently and exposes only 
   enableMemberMenu();
   const other=f.service.identity.register({name:'שנייה',identity:'987654321',prison:'בדיקה',prisonerNumber:'456',freeMembership:true},'owner');
   const a=await login(f,'first'),b=await login({...f,...other},'second');
-  assert.match(a.menu,/שלום בדיקה/);
-  assert.match(b.menu,/שלום שנייה/);
+  assert.match(a.menu,/טוב שאתם כאן/);
+  assert.match(b.menu,/טוב שאתם כאן/);
   assert.doesNotMatch(a.menu,/מוקלטים|שנייה|בדיקת הקו/);
   await a.press('5');await b.press('5');
   assert.match(await a.press('2'),/תקופת ניסיון/);
@@ -265,7 +265,7 @@ test('member menu rejects shared secrets, mixed configuration and revoked oversi
 test('member code alone never grants access and three wrong PINs close the call',async t=>{
   const f=setup(t);enableMemberMenu();
   let text=await f.post('pin');
-  assert.match(text,/מידע בלבד/);
+  assert.match(text,/להצטרפות/);
   assert.doesNotMatch(text,/דמה/);
   for(let i=0;i<3;i++){
     text=await f.post('pin',{[field(text)]:f.user.code});
@@ -373,7 +373,7 @@ async function memberFlow(t,f,delivery=false,download){
     return text;
   };
   await press(f.user.code);
-  assert.match(await press(f.pin),/מוקלטים/);
+  assert.match(await press(f.pin),/מדברים עם ליין/);
   return {press,call,settle:async()=>{
     for(let i=0;i<6&&text.includes('Ok,WAIT');i++){
       await new Promise(r=>setImmediate(r));
@@ -593,7 +593,9 @@ test('audio pilot opens only new chat for the signed-in test account',async t=>{
   await press('1');
   assert.match(await press('1'),/עדיין לא זמינה/);
   await press('8');await press('3');
-  assert.match(await press('1'),/להקלטה/);
+  const opening=await press('1');
+  assert.match(opening,/מוקלטים.*להקלטה/);
+  assert.doesNotMatch(opening,/בדיקה|ניסיון|דוגמה|כבויה|תפריט מידע/);
   assert.match(await press('1'),/,record,\/98,/);
 });
 
@@ -653,4 +655,36 @@ for(const mode of ['late','cancel','failed'])test('recording download '+mode+' i
   }
   assert.equal(downloads,1);
   assert.equal(chats,mode==='late'?1:0);
+});
+
+test('guest help before authentication preserves login and never grants access',async t=>{
+  const f=setup(t);enableMemberMenu();
+  let prompt=await f.post('guest');
+  assert.match(prompt,/ברוכים הבאים למרקם ליין.*שש הספרות.*תשע וסולמית/);
+  const press=async input=>prompt=await f.post('guest',{[field(prompt)]:input});
+  for(let n=0;n<2;n++){
+    const guidance=await press('9');
+    assert.match(guidance,/לפתיחת חשבון.*לאחר זיהוי/);
+    assert.doesNotMatch(guidance,/בדיקה|ניסיון|מידע בלבד|שלוחה|מדברים עם ליין|0772618617|025364266/);
+    assert.equal(f.store.list('token').length,0);
+  }
+  assert.match(await press(f.user.code),/הקוד האישי/);
+  assert.match(await press(f.pin),/טוב שאתם כאן/);
+  assert.doesNotMatch(prompt,/בדיקה|ניסיון|מוקלטים/);
+});
+
+test('a full user code starting with nine is never interpreted as guest help',async t=>{
+  const f=setup(t);enableMemberMenu();
+  const prompt=await f.post('nine');
+  assert.match(await f.post('nine',{[field(prompt)]:'900001'}),/הקוד האישי/);
+});
+
+test('a system exception is never spoken to the caller',async t=>{
+  const f=setup(t);
+  const {press}=await memberFlow(t,f);
+  f.service.newConversation=()=>{throw Error('INTERNAL DEBUG PRIVATE');};
+  await press('3');
+  const result=await press('1');
+  assert.doesNotMatch(result,/INTERNAL|DEBUG|PRIVATE/);
+  assert.match(result,/לא הצלחנו להשלים/);
 });
