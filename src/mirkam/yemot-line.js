@@ -61,10 +61,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true);
   const send=interactive&&delivery===true&&pilot===undefined;
   const available=(s,branch,digit)=>readOnly(branch,digit)||(canRecord(s)&&(
-    pilot!==undefined?(branch==='3'&&digit==='1'):
     (branch==='1'&&['1','2'].includes(digit))||(branch==='2'&&digit==='1')||
+    (pilot!==undefined?(branch==='3'&&digit==='1'):
     (branch==='3'&&['1','2'].includes(digit))||(branch==='5'&&digit==='3')||
-    (branch==='4'&&digit==='1'&&send&&service.providers.supports?.('email'))));
+    (branch==='4'&&digit==='1'&&send&&service.providers.supports?.('email')))));
   const phases=new Set(['main','branch','family-inbox']);
   if(interactive)for(const phase of ['draft-list','draft','draft-edit','draft-clarify','delivery-channel','conversation-list',
     'chat','ticket','processing','job-error'])phases.add(phase);
@@ -73,6 +73,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const call=id=>store.get('call',id);
   const voice=createVoice(service,{
     callPattern:roots,
+    draftOnly:!send,
     onJob:(sid,id,work)=>{
       const session=active.get(sid);
       if(session?.member)session.work={id,work};
