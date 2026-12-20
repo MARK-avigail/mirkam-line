@@ -7,7 +7,10 @@ import {BRANCHES} from './workflow.js';
 // Use the same permissions to announce and dispatch read-only member actions.
 const available=(branch,digit)=>['2','4'].includes(branch)?['2','3'].includes(digit):
   branch==='5'&&['1','2'].includes(digit);
-const menuChoices=items=>items.map(item=>item.title+', הקישו '+item.digit);
+// Spell out only keypad instructions. Never rewrite numbers inside a message.
+const keyNames=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע'];
+const menuChoices=items=>items.map(item=>
+  item.title.replace(/ AI$/, ' איי איי')+', הקישו '+keyNames[item.digit]);
 const field=()=> 'ML'+randomBytes(10).toString('hex');
 const stop='go_to_folder=hangup';
 const interrupted='id_list_message=t-בדיקת הקו הסתיימה&'+stop;
@@ -140,7 +143,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         // Permit only the original menu's read-only actions including family replies and contacts.
         const allowed=available(c.branch,value);
         if(!allowed&&!['7','8','*'].includes(value))
-          return ask(s,'האפשרות עדיין לא זמינה בקו, לחזרה לתפריט הקישו 8, ליציאה 7','keys');
+          return ask(s,['האפשרות עדיין לא זמינה בקו','לחזרה לתפריט, הקישו שמונה','לסיום, הקישו שבע'],'keys');
       }
       if(s.mode==='no-audio'&&value==='1')
         return ask(s,'הקלטה אינה זמינה, לחזרה הקישו 8 או לסיום 7','no-audio');
@@ -196,16 +199,18 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         if(c.phase==='login-code'&&!s.field)
           return ask(s,s.member?['שלום, הגעתם למרקם ליין','זהו תפריט מידע בלבד','הקישו את שש הספרות של קוד המשתמש, ללא סולמית']:['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
             'הקישו קוד משתמש לבדיקה בלבד, שש ספרות'],'keys',n);
+        if(s.member&&c.phase==='login-pin'&&n===6)
+          return ask(s,'ועכשיו, הקישו את שש הספרות של הקוד האישי','keys',6);
         if(s.member&&c.phase==='main'&&text.includes(BRANCHES[0].title+', הקישו 1')){
           const greeting=text.slice(0,text.lastIndexOf(BRANCHES[0].title+', הקישו 1')).trim().replace(', מה שלומך? אני כאן לעזור','');
           const open=BRANCHES.filter(b=>b.children.some(item=>available(b.digit,item.digit)));
-          return ask(s,[greeting,...menuChoices(open),'לסיום הקישו 7'],'keys',n);
+          return ask(s,[greeting,...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
         }
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
           const choices=menuChoices(branch.children.filter(item=>available(c.branch,item.digit)));
           if(!choices.length)choices.push('האפשרות עדיין לא זמינה בקו');
-          return ask(s,[...choices,'לחזרה לתפריט הקישו 8, לסיום 7'],'keys',n);
+          return ask(s,[...choices,'לחזרה לתפריט, הקישו שמונה','לסיום, הקישו שבע'],'keys',n);
         }
         // Keep menu labels and digits from createVoice, with a break after each option.
         if(c.phase==='main')return ask(s,text.split(/(?<=הקישו [1-5]) +/u),'keys',n);
