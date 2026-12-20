@@ -1,5 +1,5 @@
 """Install or revert chat latency changes only on the continuous-turn pilot."""
-import os,sys,fcntl,subprocess,re,json,socket,ssl,time,http.client
+import select,os,sys,fcntl,subprocess,re,json,socket,ssl,time,http.client
 from pathlib import Path
 INSTALLER='cf0f2116fcbc78ba23cb84060e5915029247f521'
 TALK='0d611415ad067c808c9136ee4ff3d08cb95d71ff'
@@ -36,6 +36,51 @@ def retry_https(check,stop):
                 time.sleep(attempt+1)
     return verify
 
+def show_owner(lock):
+    # Match device and inode, even when a terminal truncates paths. No command arguments.
+    try:
+        st=os.fstat(lock.fileno())
+        key=(os.major(st.st_dev),os.minor(st.st_dev),st.st_ino)
+        with open('/proc/locks') as rows:
+            for row in rows:
+                fields=row.split()
+                if len(fields)<6 or fields[1]!='FLOCK':continue
+                major,minor,inode=fields[5].split(':')
+                if (int(major,16),int(minor,16),int(inode))!=key:continue
+                pid=int(fields[4])
+                if pid<=0:continue
+                print('LOCK_HOLDER_PID',pid,flush=True)
+                tty=os.readlink('/proc/'+str(pid)+'/fd/0')
+                if re.fullmatch(r'/dev/pts/[0-9]+',tty):
+                    print('LOCK_TERMINAL',tty,flush=True)
+                return
+    except (OSError,ValueError):pass
+
+def acquire(lock,stop,seconds=45):
+    end=time.monotonic()+seconds
+    waiting=False
+    while True:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            print('LOCK_ACQUIRED',flush=True)
+            return
+        except BlockingIOError:
+            if not waiting:
+                print('WAITING_FOR_RELEASE_LOCK',flush=True)
+                show_owner(lock)
+                waiting=True
+            left=end-time.monotonic()
+            if left<=0:raise stop('LOCK_STILL_BUSY_NO_CHANGE') from None
+            time.sleep(min(1,left))
+
+def confirm(prompt):
+    # A forgotten terminal must not hold the release lock indefinitely.
+    print('120s. '+prompt,end='',flush=True)
+    if not select.select([sys.stdin],[],[],120)[0]:
+        print('CONFIRM_TIMEOUT_NO_CHANGE')
+        return ''
+    return sys.stdin.readline().strip()
+
 stage='LOCK'
 def mark(name):
     global stage
@@ -71,13 +116,13 @@ def update(m):
         print('QUIET_INSTALLED')
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
-        if input('Enter to keep. Only when idle type RESTORE to revert to TALK: ')!='RESTORE':return
+        if confirm('Enter to keep. Only when idle type RESTORE to revert to TALK: ')!='RESTORE':return
         rev,target=TALK,previous
     else:check(current==previous,'TALK_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==QUIET and input('Only after calls end. Brief restart. Type QUIET: ')!='QUIET':
+    if rev==QUIET and confirm('Only after calls end. Brief restart. Type QUIET: ')!='QUIET':
         print('NO_SERVICE_CHANGE')
         return
     mark('PRE_INSTALL')
@@ -92,7 +137,7 @@ if __name__=='__main__':
     try:
         m['external_check']=retry_https(m['external_check'],m['Stop'])
         with open('/run/lock/mirkam-release.lock','a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            acquire(lock,m['Stop'])
             update(m)
     except m['Stop'] as e:sys.exit(str(e))
     except Exception as e:
