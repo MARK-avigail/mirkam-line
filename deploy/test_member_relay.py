@@ -55,7 +55,7 @@ class Relay(unittest.TestCase):
         pin=self.press(f,greeting,self.code)
         self.assertIn('הקוד האישי',pin)
         menu=self.press(f,pin,self.pin)
-        self.assertIn('כותבים עתירה',menu)
+        self.assertIn('המסמכים והעתירות שלי',menu)
         sub=self.press(f,menu,'5')
         self.assertIn('המינוי והשימוש שלי',sub)
         self.assertIn('תקופת ניסיון',self.press(f,sub,'2'))
@@ -66,7 +66,7 @@ class Relay(unittest.TestCase):
         self.start(self.code)
         f={'BridgeToken':'b'*64,'ApiCallId':'test'}
         prompt=self.press(f,self.send(f),self.code)
-        self.assertIn('כותבים עתירה',self.press(f,prompt,self.pin))
+        self.assertIn('המסמכים והעתירות שלי',self.press(f,prompt,self.pin))
         self.server.RequestHandlerClass.finish_calls()
         self.assertEqual(self.send(f),'go_to_folder=hangup')
         self.start(self.code)
