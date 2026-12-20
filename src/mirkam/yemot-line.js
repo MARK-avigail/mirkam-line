@@ -13,7 +13,15 @@ const menuChoices=items=>items.map(item=>
   item.title.replace(/ AI$/, ' איי איי')+', הקישו '+keyNames[item.digit]);
 const field=()=> 'ML'+randomBytes(10).toString('hex');
 const stop='go_to_folder=hangup';
-const interrupted='id_list_message=t-בדיקת הקו הסתיימה&'+stop;
+const interrupted='id_list_message=t-השיחה הסתיימה&'+stop;
+const greetingText='ברוכים הבאים למרקם ליין';
+const codeText='לכניסה, הקישו את שש הספרות של קוד המשתמש';
+const helpText='להצטרפות או לעזרה בכניסה, הקישו תשע וסולמית';
+const accountHelp=['לפתיחת חשבון פנו למשרד החברה, בעצמכם או באמצעות בן משפחה',
+  'לאחר ההרשמה תקבלו קוד משתמש וקוד אישי',
+  'אם שכחתם את הקוד האישי, המשרד יוכל לאפס אותו לאחר זיהוי'];
+const privacy=['קטעי הדיבור מוקלטים ונשמרים במרקם לארבעה חודשים, ובעלת המערכת יכולה להאזין להם לצורך טיפול ובקרה',
+  'ימות המשיח שומרת עותק גם של הקלטות שלא אושרו'];
 const roots=/^YM[a-f0-9]{32}$/;
 const clean=s=>s.replace(/&(?:amp|quot|apos|lt|gt|#39);/g,' ')
   .replace(/\*/g,' כוכבית ').replace(/#/g,' סולמית ')
@@ -185,6 +193,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(!c||!c.inputNonce||s.nonce!==c.inputNonce)fail();
       if(s.member&&s.n===6&&(value==='EMPTY'||/^\d{0,5}$/.test(value))){
         if(!['login-code','login-pin'].includes(c.phase))fail();
+        // A complete six-digit code (including a leading nine) always goes to authentication.
+        if(value==='9'&&c.phase==='login-code'){
+          s.helpCount=(s.helpCount||0)+1;
+          if(s.helpCount>3){close(s);return stop;}
+          return ask(s,[...accountHelp,codeText,'לשמיעה חוזרת הקישו תשע וסולמית'],'keys',6);
+        }
         s.incomplete=(s.incomplete||0)+1;
         if(s.incomplete>=3){
           close(s);
@@ -192,7 +206,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         }
         const reason=value==='EMPTY'||!value?'לא התקבלו הקשות':'התקבלו רק חלק מהספרות';
         const kind=c.phase==='login-pin'?'הקוד האישי':'קוד המשתמש';
-        return ask(s,reason+', הקישו שוב את כל שש הספרות של '+kind+', ללא סולמית','keys',6);
+        return ask(s,[reason+', הקישו שוב את כל שש הספרות של '+kind,...(c.phase==='login-code'?[helpText]:[])],'keys',6);
       }
       s.incomplete=0;
       if(s.n===6?!/^\d{6}$/.test(value):!/^([0-9*#])$/.test(value))fail();
@@ -224,7 +238,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           return ask(s,'הערוץ אינו זמין, המסמך שמור, לחזרה הקישו שמונה','keys');
       }
       if(!(s.member&&send)&&['delivery-channel','delivery-confirm','family-review'].includes(c.phase)&&!['7','8','9','*'].includes(value))
-        return ask(s,'שליחה חסומה בבדיקה, לחזרה הקישו 8 או לסיום 7','keys');
+        return ask(s,'השליחה אינה זמינה כרגע, לחזרה הקישו 8 או לסיום 7','keys');
       suffix='?input='+c.inputNonce;
       data.Digits=value;
     }
@@ -255,7 +269,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
       if(signedIn){
-        s.notice=canRecord(s);
+        s.notice=canRecord(s);s.welcome=true;
         if(!xml.includes('<Redirect')||c.phase!=='main')fail();
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
@@ -270,11 +284,14 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(!s.nonce)fail();
         if(xml.includes('<Record')){
           if(s.member&&!canRecord(s))fail();
-          if(s.member)return ask(s,[text.replace('להקלטה המתינו לצליל',''),
-            'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
+          if(s.member){
+            const notice=s.notice;s.notice=false;
+            const prompt=text.replace('להקלטה המתינו לצליל','').replace('סולמית מסיימת','');
+            return ask(s,[...(notice?privacy:[]),prompt,'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
+          }
           const ready=audioConfig()&&service.providers.transcribe;
-          return ask(s,text+(ready?', להקלטת דוגמה הקישו 1, לחזרה 8':
-            ', ההקלטה כבויה בבדיקה, לחזרה 8 או לסיום 7'),ready?'record-choice':'no-audio');
+          return ask(s,text+(ready?', להקלטה הקישו 1, לחזרה 8':
+            ', ההקלטה אינה זמינה כרגע, לחזרה 8 או לסיום 7'),ready?'record-choice':'no-audio');
         }
         if(s.member&&c.phase==='processing'){
           return waiting(s,'waiting');
@@ -286,21 +303,21 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           return ask(s,['העתירה שמורה',...(actions.length?actions:['השליחה עדיין אינה זמינה']),
              'להקראה ותיקון הקישו תשע', 'לחזרה לתפריט בלי לשלוח, הקישו שמונה'],'keys');
         }
-        if(c.phase==='processing')return ask(s,'העיבוד נמשך, לבדיקה הקישו 1, לחזרה 8','keys');
+        if(c.phase==='processing')return ask(s,'עוד רגע, להמשך הקישו 1, לחזרה 8','keys');
         const n=Number(xml.match(/<Gather[^>]*numDigits="([16])"/)?.[1]);
         if(!n||!text)fail();
-        if(s.member&&interactive&&c.phase==='login-code'&&!s.field)
-          return ask(s,['שלום, הגעתם למרקם ליין','הקישו את שש הספרות של קוד המשתמש, ללא סולמית'],'keys',6);
         if(c.phase==='login-code'&&!s.field)
-          return ask(s,s.member?['שלום, הגעתם למרקם ליין','זהו תפריט מידע בלבד','הקישו את שש הספרות של קוד המשתמש, ללא סולמית']:['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
-            'הקישו קוד משתמש לבדיקה בלבד, שש ספרות'],'keys',n);
+          return ask(s,s.member?[greetingText,codeText,helpText]:[greetingText,'הקישו קוד משתמש בן שש ספרות'],'keys',6);
+        if(s.member&&c.phase==='login-code')
+          return ask(s,['פרטי הכניסה לא התאימו',codeText,helpText],'keys',6);
         if(s.member&&c.phase==='login-pin'&&n===6)
           return ask(s,'ועכשיו, הקישו את שש הספרות של הקוד האישי','keys',6);
         if(s.member&&c.phase==='main'&&text.includes(BRANCHES[0].title+', הקישו 1')){
           const greeting=text.slice(0,text.lastIndexOf(BRANCHES[0].title+', הקישו 1')).trim().replace(', מה שלומך? אני כאן לעזור','');
           const open=BRANCHES.filter(b=>b.children.some(item=>available(s,b.digit,item.digit)));
-          const notice=s.notice;s.notice=false;
-          return ask(s,[greeting,...(notice?['קטעי הדיבור מוקלטים ונשמרים במרקם לארבעה חודשים, ובעלת המערכת יכולה להאזין להם לצורך טיפול ובקרה','גם ימות המשיח שומרת עותק של ההקלטות, כולל הקלטות שלא אושרו',...(s.pilot?['זו בדיקה, אמרו רק משפט לדוגמה ללא פרטים אישיים']:[])]:[]),...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
+          const intro=s.welcome?'שלום, טוב שאתם כאן':greeting;
+          s.welcome=false;
+          return ask(s,[intro,...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
         }
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
