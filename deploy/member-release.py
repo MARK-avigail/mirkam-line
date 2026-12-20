@@ -226,13 +226,14 @@ def install(old,image,fax,enable=False,upgrade=False):
 
 def main():
     check(os.geteuid()==0 and Path.cwd()==Path('/opt/mirkam-line') and
-          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input']),'WRONG_CONTEXT')
+          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input'],['--update-family']),'WRONG_CONTEXT')
     with open('/run/lock/mirkam-release.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         old,fid=layout()
         fax=health(FAX)
         check(fax[0]==fid,'FAX_CHANGED')
-        if sys.argv[1]=='--update-input':
+        if sys.argv[1] in ('--update-input','--update-family'):
+            family=sys.argv[1]=='--update-family'
             check(sys.stdin.isatty(),'TTY_REQUIRED')
             verify_enabled(old)
             base=inspect(old)['Image']
@@ -240,20 +241,26 @@ def main():
             tests={f:git('show',REV+':'+f) for f in TESTS}
             target=git('cat-file','blob','d5946fe0ecbfc269fa2380497a7a0219b9251f2e')
             tests[TESTS[-1]]=git('cat-file','blob','885df728d7b47b1878631820174cd50b2c5e62fe')
+            if family:
+                source[FILES[-1]]=target
+                target=git('cat-file','blob','b50519b7405cb944b7c6f0d5bc67331cc99c3170')
+                tests[TESTS[-1]]=git('cat-file','blob','30c8b7a03bc7fb520cdcbba88382ecc5069efafc')
             current=isolated(base,'cat /app/'+FILES[-1])
             if current==target:
-                print('INPUT_UPDATE_ALREADY_INSTALLED')
+                print('FAMILY_UPDATE_ALREADY_INSTALLED' if family else 'INPUT_UPDATE_ALREADY_INSTALLED')
                 return
             for f in FILES:
                 check(isolated(base,'cat /app/'+f)==source[f],'INSTALLED_SOURCE_DIFFERS')
             source[FILES[-1]]=target
             image=build(base,source,tests)
             check(layout()==(old,fid) and health(FAX)==fax,'LAYOUT_DRIFT')
-            if input('Brief app restart. Only when idle, type UPDATE: ')!='UPDATE':
+            confirmation='FAMILY' if family else 'UPDATE'
+            if family:print('Enables reading replies and approved names via Yemot for authenticated members.')
+            if input('Brief app restart. Only when idle, type '+confirmation+': ')!=confirmation:
                 print('NO_SERVICE_CHANGE')
                 return
             install(old,image,fax,enable=True,upgrade=True)
-            print('INPUT_UPDATE_INSTALLED')
+            print('FAMILY_UPDATE_INSTALLED' if family else 'INPUT_UPDATE_INSTALLED')
             return
         if sys.argv[1]=='--enable-idle':
             image=inspect(old)['Image']
