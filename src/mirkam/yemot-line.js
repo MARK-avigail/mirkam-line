@@ -76,6 +76,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     callPattern:roots,
     draftOnly:!send,
     familyDelivery:mailReady,
+    chatVoiceExit:sid=>active.get(sid)?.member===true,
     onJob:(sid,id,work)=>{
       const session=active.get(sid);
       if(session?.member)session.work={id,work};
@@ -154,6 +155,16 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     s.out='read=t-רק רגע='+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
     return s.out;
   }
+  function startAudio(s,c,prompt){
+    if(s.member&&!canRecord(s))fail();
+    const a=audioConfig();
+    if(!a||!c.recordNonce||!c.token||!service.providers.transcribe)fail();
+    s.dir=a.dir;s.mode='audio';s.nonce=c.recordNonce;s.field=field();
+    const file=field();
+    s.path='ivr2:'+a.dir+'/'+file+'.wav';
+    s.out='read=t-'+clean(prompt)+'='+s.field+',no,record,'+a.dir+','+file+',no,,,1,120';
+    return s.out;
+  }
   async function advance(s,value){
     // Count the file download against this callback's waiting budget.
     const deadline=performance.now()+2200;
@@ -162,7 +173,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     let data={CallSid:s.id},suffix='';
     // A status poll belongs to the job, never to the next question or an approval.
     if(s.mode==='waiting'&&!['7','8'].includes(value))value=undefined;
-    if(s.mode==='downloading'&&['7','8'].includes(value)){
+    if((s.mode==='downloading'||(s.mode==='audio'&&s.followChat&&c.phase==='chat'))&&['7','8'].includes(value)){
       s.loading=null;
       s.nonce=c.inputNonce;
       s.mode='keys';
@@ -225,14 +236,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(s.mode==='no-audio'&&value==='1')
         return ask(s,'הקלטה אינה זמינה, לחזרה הקישו 8 או לסיום 7','no-audio');
       if(s.mode==='record-choice'&&value==='1'){
-        if(s.member&&!canRecord(s))fail();
-        const a=audioConfig();
-        if(!a||!c.recordNonce||!c.token||!service.providers.transcribe)fail();
-        s.dir=a.dir;s.mode='audio';s.nonce=c.recordNonce;s.field=field();
-        const file=field();
-        s.path='ivr2:'+a.dir+'/'+file+'.wav';
-        s.out='read=t-דברו כעת וסיימו בסולמית='+s.field+',no,record,'+a.dir+','+file+',no,,,1,120';
-        return s.out;
+        s.followChat=s.member&&c.phase==='chat'?c.conversationId:null;
+        return startAudio(s,c,'דברו כעת וסיימו בסולמית');
       }
       // The test line can review a draft but cannot send it or contact a recipient.
       if(s.member&&c.phase==='delivery-channel'&&['1','2'].includes(value)){
@@ -269,6 +274,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
          xml.includes('timeout="1"')&&!xml.includes('<Record')){
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
+      if(c.phase!=='chat'&&c.phase!=='processing')s.followChat=null;
       const signedIn=s.member&&!s.uid&&!!c.token;
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
@@ -291,6 +297,18 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           if(s.member){
             const notice=s.notice;s.notice=false;
             const prompt=text.replace('להקלטה המתינו לצליל','').replace('סולמית מסיימת','');
+            if(c.phase==='chat'){
+              // One explicit start per conversation. A new file and field for every answer.
+              if(!notice&&s.followChat&&s.followChat===c.conversationId&&prompt.trim()){
+                if(service.membership(s.uid).status==='expired')
+                  return ask(s,'המינוי הסתיים, לחזרה לתפריט הקישו שמונה','keys');
+                return startAudio(s,c,prompt);
+              }
+              return ask(s,[...(notice?privacy:[]),prompt,
+                'אחרי כל תשובה ההקלטה תתחיל בצליל, לסיום דבריכם הקישו סולמית',
+                'ליציאה מהשיחה אמרו חזרה לתפריט',
+                'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
+            }
             return ask(s,[...(notice?privacy:[]),prompt,'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
           }
           const ready=audioConfig()&&service.providers.transcribe;
