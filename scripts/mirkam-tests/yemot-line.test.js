@@ -343,7 +343,10 @@ test('empty family inbox returns to menu and rejects revoked sessions',async t=>
 test('member hears only available choices with original numbering',async t=>{
   const f=setup(t);enableMemberMenu();
   const {press,menu}=await login(f);
-  const digits=prompt=>[...prompt.matchAll(/הקישו ([1-5])/g)].map(m=>m[1]).join('');
+  const names=['','אחת','שתיים','שלוש','ארבע','חמש'];
+  const digits=prompt=>[...prompt.matchAll(/הקישו (אחת|שתיים|שלוש|ארבע|חמש)/g)].map(m=>names.indexOf(m[1])).join('');
+  assert.doesNotMatch(menu,/ AI|הקישו [0-9]/);
+  assert.match(menu,/הקישו שתיים[.]t-.*הקישו ארבע[.]t-.*הקישו חמש[.]t-לסיום, הקישו שבע/);
   assert.equal(digits(menu),'245');
   for(const [key,options] of [['1',''],['2','23'],['3',''],['4','23'],['5','12']]){
     const prompt=await press(key);
