@@ -9,7 +9,16 @@ def module(blob):
 
 def classify(status,data,reason):
     if status in (401,403):return 'DENIED'
-    if status!=200:return 'HTTP_ERROR'
+    if status==429:return 'RATE_LIMIT'
+    if 300<=status<400:return 'REDIRECT_BLOCKED'
+    if status>=500:return 'UPSTREAM_ERROR'
+    if status!=200:
+        try:value=json.loads(data)
+        except (ValueError,RecursionError):value=None
+        if isinstance(value,dict):
+            if value.get('responseStatus') in ('FORBIDDEN','UNAUTHORIZED'):return 'DENIED'
+            return 'PROVIDER_'+reason(value)
+        return 'HTTP_ERROR'
     if not data or len(data)>131072:return 'BODY_UNCONFIRMED'
     if data.lstrip().startswith(b'{'):
         value=json.loads(data)
@@ -28,7 +37,10 @@ def probe(provider,key,form):
     try:
         conn.request('POST','/ym/api/DownloadFile',body.encode(),{'Authorization':key,'Content-Type':mime,'Accept-Encoding':'identity'})
         res=conn.getresponse()
-        return classify(res.status,res.read(131073),provider['reason'])
+        if type(res.status)!=int or not 100<=res.status<=599:return 'INVALID_STATUS'
+        try:label=classify(res.status,res.read(131073),provider['reason'])
+        except Exception:label='BODY_UNCONFIRMED'
+        return f'HTTP_{res.status} {label}'
     except Exception:return 'TRANSPORT_OR_RESPONSE_ERROR'
     finally:conn.close()
 
@@ -42,7 +54,7 @@ def main():
     print('SYSTEM_MATCH',flush=True)
     result=probe(provider,key,True)
     print('DOWNLOAD_FORM',result,flush=True)
-    if result not in ('DENIED','PROVIDER_ACCESS','PROVIDER_AUTH','PROVIDER_LIMIT') and not result.startswith('ROOT_READ_OK'):
+    if result in ('HTTP_400 PROVIDER_FORMAT','HTTP_400 PROVIDER_PARAMETER','HTTP_415 HTTP_ERROR','HTTP_415 PROVIDER_FORMAT'):
         print('DOWNLOAD_JSON',probe(provider,key,False),flush=True)
     print('NO_WRITE_NO_RECORDING_READ')
 if __name__=='__main__':
