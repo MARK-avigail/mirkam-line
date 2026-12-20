@@ -136,4 +136,38 @@ class Deployment(unittest.TestCase):
         self.assertNotIn(key,str(self.ops))
     def test_rotate(self):self.rotate(False)
     def test_restore_rotated_file(self):self.rotate(True)
+    def test_pilot_removes_only_its_settings(self):
+        before=['ENV=dummy','OPENAI_API_KEY=unchanged']
+        settings=dict(YEMOT_LINE_AUDIO_TOKEN='a'*36,YEMOT_LINE_AUDIO_DIR='/98',
+                      YEMOT_AUDIO_PILOT_CODE='123456',YEMOT_MEMBER_WORKFLOWS='yes')
+        enabled=m['pilot_env'](before,settings)
+        self.assertEqual(m['pilot_env'](enabled,{}),before)
+        for env in [enabled,before+['YEMOT_MEMBER_DELIVERY=yes'],before+['OTHER='+'a'*36]]:
+            with self.assertRaises(m['Stop']):m['pilot_env'](env,settings)
+        for k,v in [('YEMOT_AUDIO_PILOT_CODE',''),('YEMOT_LINE_AUDIO_TOKEN','x\nBAD=1'),('YEMOT_LINE_AUDIO_DIR','/1')]:
+            with self.assertRaises(m['Stop']):m['pilot_env'](before,{**settings,k:v})
+    def test_pilot_enable_and_disable(self):
+        g=install.__globals__
+        path=g['PRIVATE']/'runtime.env'
+        members=g['member_config']()
+        raw=b'ENV=dummy\n'
+        path.write_bytes(raw);path.chmod(0o600)
+        provider=Mock(side_effect=lambda action,*a:{'username':'0772618617'} if action=='GetSession' else {})
+        def setup_helper(blob):
+            return {'saved':lambda *args:'admin','query':provider}
+        def fake_exec(blob,d):
+            d.update(load=setup_helper,PROBE='probe',SYSTEM='0772618617',READ='read',available=lambda root:'98')
+        def fake_install(*args):
+            staged,settings=args[-1]
+            staged.replace(path)
+            self.assertNotIn('admin',path.read_text())
+        def inspect(cid):
+            return dict(Image='original',Config=dict(Env=path.read_text().splitlines()+members))
+        with patch.dict(g,inspect=inspect,verify_enabled=Mock(),install=fake_install,exec=fake_exec,
+                git=Mock(return_value=b'v'),isolated=Mock(return_value=b'v'),verify=Mock()),patch('sys.stdin.isatty',return_value=True),patch('sys.stdout.isatty',return_value=True),patch('getpass.getpass',side_effect=['123456','x'*36]),patch('builtins.input',side_effect=['PILOT','OFF']),patch.object(Path,'lstat',return_value=Mock(st_uid=0,st_mode=0o100600)):
+            m['audio_pilot']('old',self.fax,False)
+            self.assertIn(b'YEMOT_LINE_AUDIO_DIR=/98',path.read_bytes())
+            self.assertEqual(path.stat().st_mode&0o777,0o600)
+            m['audio_pilot']('old',self.fax,True)
+            self.assertEqual(path.read_bytes(),raw)
 if __name__=='__main__':unittest.main()
