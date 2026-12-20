@@ -355,14 +355,14 @@ test('member hears only available choices with original numbering',async t=>{
   }
 });
 
-async function memberFlow(t,f,delivery=false){
+async function memberFlow(t,f,delivery=false,download){
   enableMemberMenu();
   process.env.YEMOT_LINE_AUDIO_DIR='/98';
   process.env.YEMOT_LINE_AUDIO_TOKEN='test-'+'z'.repeat(32);
   f.service.providers.transcribe=async()=> 'שאלה לדוגמה';
-  const line=createYemotLine(f.service,{workflows:true,delivery,getAudio:async()=>{
+  const line=createYemotLine(f.service,{workflows:true,delivery,getAudio:download|| (async()=>{
     const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);return wav;
-  }});
+  })});
   const form=new URLSearchParams();
   const call=()=>line.handle('member-flow',form,true);
   let text=await call();
@@ -391,8 +391,9 @@ test('member question uses one recording and a status poll cannot select the nex
   for(const k of ['3','1'])await press(k);
   const prompt=await press('1');
   const file=prompt.match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
-  await press('ivr2:/98/'+file+'.wav');
-  assert.match(await settle(),/שלום מהעוזרת/);
+  const answer=await press('ivr2:/98/'+file+'.wav');
+  assert.doesNotMatch(answer,/Ok,WAIT|רק רגע/);
+  assert.match(answer,/שלום מהעוזרת/);
   assert.equal(chats,1);
   assert.match(await press('8'),/כותבים עתירה/);
 });
@@ -614,4 +615,42 @@ test('a different authenticated user cannot open the audio pilot by pressing hid
   }
   assert.match(response,/עדיין לא זמינה/);
   assert.equal(f.store.list('conversation').length,0);
+});
+
+test('a provider completing during the first callback skips the waiting announcement',async t=>{
+  const f=setup(t);
+  const {press}=await memberFlow(t,f);
+  f.service.providers.chat=()=>new Promise(resolve=>setTimeout(()=>resolve('תשובה קצרה'),75));
+  await press('3');await press('1');
+  const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  const out=await press('ivr2:/98/'+file+'.wav');
+  assert.match(out,/תשובה קצרה/);
+  assert.doesNotMatch(out,/Ok,WAIT|רק רגע/);
+  assert.equal(f.store.list('voice-job').length,1);
+});
+
+for(const mode of ['late','cancel','failed'])test('recording download '+mode+' is bounded and never duplicated',async t=>{
+  const f=setup(t);
+  let complete,downloads=0,chats=0;
+  const {press}=await memberFlow(t,f,false,async()=>{
+    downloads++;
+    if(mode==='failed')throw Error('private');
+    return new Promise(resolve=>{complete=resolve;});
+  });
+  f.service.providers.chat=async()=>{chats++;return 'תשובה אחת';};
+  await press('3');await press('1');
+  const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  const out=await press('ivr2:/98/'+file+'.wav');
+  if(mode==='failed'){
+    assert.match(out,/ההקלטה לא התקבלה/);
+    assert.doesNotMatch(out,/private/);
+    assert.match(await press('8'),/כותבים עתירה/);
+  }else{
+    assert.match(out,/Ok,WAIT/);
+    if(mode==='cancel')assert.match(await press('8'),/כותבים עתירה/);
+    const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);complete(wav);
+    if(mode==='late')assert.match(await press('WAIT'),/תשובה אחת/);
+  }
+  assert.equal(downloads,1);
+  assert.equal(chats,mode==='late'?1:0);
 });
