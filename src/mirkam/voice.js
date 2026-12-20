@@ -57,7 +57,9 @@ export function createVoice(service,transport={}){
       // detached task reject and terminate unrelated requests or calls.
       console.error('Voice job persistence failed; recovery required.');
     }).finally(()=>jobs.delete(j.id));
-    jobs.set(j.id,work);return c;
+    jobs.set(j.id,work);
+    transport.onJob?.(c.id,j.id,work);
+    return c;
   }
   return async function voice(req,res){
     let encoded='';for await(const chunk of req){encoded+=chunk;if(encoded.length>32768){res.writeHead(413);return res.end();}}
