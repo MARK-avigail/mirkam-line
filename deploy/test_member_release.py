@@ -154,7 +154,7 @@ class Deployment(unittest.TestCase):
         path.write_bytes(raw);path.chmod(0o600)
         provider=Mock(side_effect=lambda action,*a:{'username':'0772618617'} if action=='GetSession' else {})
         def setup_helper(blob):
-            return {'saved':lambda *args:'admin','query':provider}
+            return {'saved':lambda *args:'admin','query':provider,'probe':lambda *args:'HTTP_200 ROOT_READ_OK'}
         def fake_exec(blob,d):
             d.update(load=setup_helper,PROBE='probe',SYSTEM='0772618617',READ='read',available=lambda root:'98')
         def fake_install(*args):
