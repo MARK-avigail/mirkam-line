@@ -466,8 +466,9 @@ for(const channel of ['email','fax','disabled'])test('edited petition stays conn
   assert.match(await press('5'),/המינוי/);
 });
 
-test('member can dictate, correct and finish a petition by phone without hanging up',async t=>{
+test('pilot can dictate, correct and finish a petition by phone without hanging up',async t=>{
   const f=setup(t);
+  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
   const {TOPICS}=await import('../../src/mirkam/workflow.js');
   f.service.setDestination({name:'מחוזי לדוגמה',prisons:['בדיקה'],email:'court@example.test',verifiedSource:'מקור לבדיקה'},'owner');
   const {press,settle}=await memberFlow(t,f);
@@ -586,11 +587,18 @@ test('real provider adapters preserve 401 without leaking details or losing conc
   assert.equal(s.remainingAI(u).remaining,initial-2);
 });
 
-test('audio pilot opens only new chat for the signed-in test account',async t=>{
+test('pilot supports assisted petitions and new chat, while keeping delivery disabled',async t=>{
   const f=setup(t);
   process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
   const {press}=await memberFlow(t,f,true);
-  await press('1');
+  assert.match(await press('1'),/הכנת עתירה עם.*הכנת עתירה ללא/);
+  assert.match(await press('1'),/לאישור הפרטים/);
+  const d=f.store.list('draft',f.user.id)[0];
+  assert.equal(d.aiEnabled,true);
+  await press('8');await press('2');await press('1');
+  assert.match(await press('1'),/לאישור הפרטים/);
+  assert.equal(f.store.list('draft',f.user.id).length,1);
+  await press('8');await press('4');
   assert.match(await press('1'),/עדיין לא זמינה/);
   await press('8');await press('3');
   const opening=await press('1');
@@ -610,13 +618,14 @@ test('a different authenticated user cannot open the audio pilot by pressing hid
   const form=new URLSearchParams();
   const call=()=>line.handle('pilot-control',form,true);
   let response=await call();
-  for(const entry of [f.user.code,f.pin,'3','1']){
+  for(const entry of [f.user.code,f.pin,'1','1','8','2','1','8','3','1']){
     form.set(field(response),entry);
     response=await call();
     assert.doesNotMatch(response,/מוקלטים|,record,|hangup/);
   }
   assert.match(response,/עדיין לא זמינה/);
   assert.equal(f.store.list('conversation').length,0);
+  assert.equal(f.store.list('draft').length,0);
 });
 
 test('a provider completing during the first callback skips the waiting announcement',async t=>{
