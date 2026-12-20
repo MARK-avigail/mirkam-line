@@ -65,10 +65,22 @@ export class Mirkam {
     return {limit,remaining:Math.max(0,limit-used)};
   }
   reserveAI(user){this.requireService(user);const date=new Date().toISOString().slice(0,10),id=hash([user,date]),limit=this.dailyLimit();return this.store.atomic(()=>{const usage=this.store.get('usage',id);if((usage?.requests||0)>=limit)throw Error('מכסת בקשות העוזר להיום הסתיימה. אפשר לשמור ולהמשיך בלי העוזר.');if(usage)return this.store.put('usage',{...usage,requests:usage.requests+1});return this.store.create('usage',user,{id,date,requests:1});});}
+  async withAIUsage(user,operation){
+    const reservation=this.reserveAI(user);
+    try{return await operation();}
+    catch(error){
+      // Only refund a confirmed authentication rejection, never an ambiguous timeout.
+      if(error?.providerStatus===401)this.store.atomic(()=>{
+        const usage=this.store.owned('usage',reservation.id,user);
+        if(usage.requests>0)this.store.put('usage',{...usage,requests:usage.requests-1});
+      });
+      throw error;
+    }
+  }
   async coach(id,user,text='',validate=()=>{}){
     const d=this.draft(id,user);if(!d.aiEnabled)throw Error('עזרת AI כבויה למסמך זה.');if(!['dialogue','answer-review'].includes(d.stage))throw Error('עזרה אינה זמינה בשלב זה.');if(!this.providers.coach)throw Error('שירות העוזר טרם הוגדר.');
-    if(text)text=validText(text);const topic=TOPICS.find(t=>t.key===(d.pending?.key||nextTopic(d)));this.reserveAI(user);
-    const result=await this.providers.coach({topic,answers:d.answers,currentAnswer:text||d.pending?.text||'',history:d.dialogue||[]});
+    if(text)text=validText(text);const topic=TOPICS.find(t=>t.key===(d.pending?.key||nextTopic(d)));
+    const result=await this.withAIUsage(user,()=>this.providers.coach({topic,answers:d.answers,currentAnswer:text||d.pending?.text||'',history:d.dialogue||[]}));
     this.requireService(user);validate();
     if(typeof result.text!=='string'||!result.text.trim()||result.text.length>1000)throw Error('תשובת העוזר אינה תקינה.');
     if(topic.key!=='case_number'&&/מספר\s+ה?תיק/.test(result.text))result.text='נתמקד במה שתיארת ובשאלה הנוכחית. אפשר להסביר במילים שלך.';
@@ -120,7 +132,7 @@ export class Mirkam {
   async sendMessage(id,user,revision){this.requireService(user);let m=this.store.owned('message',id,user),c=this.store.owned('contact',m.contactId,user);if(m.status!=='approved'||!c.active||!c.approved||m.approval!==hash([m.text,c.email,c.revision]))throw Error('נדרש אישור הודעה מחדש.');if(!this.providers.familyMail||(this.providers.supports&&!this.providers.supports('email')))throw Error('שירות המייל לא הוגדר.');m=this.store.put('message',{...m,status:'sending'},revision);try{const receipt=await this.providers.familyMail({idempotencyKey:m.id,to:c.email,text:m.text,replyToken:m.id});if(receipt?.status!=='accepted_by_mail_server')throw Error();return this.store.put('message',{...m,status:'accepted_by_mail_server',receipt});}catch{this.store.put('message',{...m,status:'delivery_unknown'});throw Error('מצב המייל אינו ודאי. יש לבדוק לפני ניסיון נוסף.');}}
   receiveReply(messageId,sender,text,providerEvent,actor){const m=this.store.get('message',messageId);if(!m||m.direction!=='outgoing')throw Error('שרשור לא נמצא.');const c=this.store.owned('contact',m.contactId,m.owner);if(!c.active||!c.approved||sender.toLowerCase()!==c.email)throw Error('השולח אינו מורשה בשרשור זה.');const id=hash(['incoming',validText(providerEvent,200)]);const existing=this.store.get('message',id);if(existing){if(existing.owner!==m.owner||existing.parentId!==m.id)throw Error('אירוע הספק כבר שויך לשרשור אחר.');return existing;}return this.store.atomic(()=>{const r=this.store.create('message',m.owner,{id,direction:'incoming',contactId:c.id,parentId:m.id,text:validText(text),status:'received',verifiedBy:actor});this.store.audit(actor,'message.received',r.id);return r;});}
   newConversation(user,name){this.requireService(user);return this.store.create('conversation',user,{name:validText(name,120),messages:[]});}
-  async chat(id,user,text,revision,validate=()=>{},options={}){const c=this.store.owned('conversation',id,user);if(revision!==c.revision)throw Error('השיחה השתנתה. טענו אותה מחדש.');if(!this.providers.chat)throw Error('שירות העוזר לא הוגדר.');text=validText(text,3000);this.reserveAI(user);const reply=validText(await this.providers.chat([...c.messages.slice(-18),{role:'user',text}],options),5000);this.requireService(user);validate();return this.store.put('conversation',{...c,messages:[...c.messages,{role:'user',text},{role:'assistant',text:reply}]},revision);}
+  async chat(id,user,text,revision,validate=()=>{},options={}){const c=this.store.owned('conversation',id,user);if(revision!==c.revision)throw Error('השיחה השתנתה. טענו אותה מחדש.');if(!this.providers.chat)throw Error('שירות העוזר לא הוגדר.');text=validText(text,3000);const reply=validText(await this.withAIUsage(user,()=>this.providers.chat([...c.messages.slice(-18),{role:'user',text}],options)),5000);this.requireService(user);validate();return this.store.put('conversation',{...c,messages:[...c.messages,{role:'user',text},{role:'assistant',text:reply}]},revision);}
   announce(text,actor){const a=this.store.create('announcement','all',{text:validText(text),active:true});this.store.audit(actor,'announcement.created',a.id);return a;}
   ticket(user,text){this.identity.user(user);return this.store.create('ticket',user,{text:validText(text),status:'open'});}
   membership(user,{includeInactive=false}={}){const u=includeInactive?this.store.get('user',user):this.profile(user);if(!u)throw Error('החשבון לא נמצא.');return {status:u.membership==='free'?'free':u.paidUntil>Date.now()?'paid':u.trialUntil>Date.now()?'trial':'expired',trialUntil:u.trialUntil,paidUntil:u.paidUntil||null,renewalConsent:u.renewalConsent,priceAgorot:u.priceAgorot,usage:this.store.list('usage',user)};}
