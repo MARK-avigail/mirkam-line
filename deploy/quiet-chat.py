@@ -1,5 +1,5 @@
 """Install or revert chat latency changes only on the continuous-turn pilot."""
-import os,sys,fcntl,subprocess,re,json
+import os,sys,fcntl,subprocess,re,json,socket,ssl,time,http.client
 from pathlib import Path
 INSTALLER='cf0f2116fcbc78ba23cb84060e5915029247f521'
 TALK='0d611415ad067c808c9136ee4ff3d08cb95d71ff'
@@ -15,22 +15,56 @@ def report(log):
         if isinstance(row,dict) and all(type(row.get(k)) is int and 0<=row[k]<=3600000 for k in fields):
             print('MS',*(k+'='+str(row[k]) for k in fields))
 
+def reason(e):
+    if isinstance(e,ssl.SSLCertVerificationError):return 'CERTIFICATE'
+    if isinstance(e,ssl.SSLError):return 'TLS'
+    if isinstance(e,socket.gaierror):return 'DNS'
+    if isinstance(e,(TimeoutError,subprocess.TimeoutExpired)):return 'TIMEOUT'
+    if isinstance(e,subprocess.CalledProcessError):return 'COMMAND_FAILED'
+    if isinstance(e,StopIteration):return 'APP_NOT_FOUND'
+    if isinstance(e,BlockingIOError):return 'BUSY'
+    return type(e).__name__.upper()
+
+def retry_https(check,stop):
+    def verify(status):
+        for attempt in range(3):
+            try:return check(status)
+            except (stop,ssl.SSLError):raise
+            except (TimeoutError,ConnectionError,socket.gaierror,http.client.IncompleteRead) as e:
+                if attempt==2:raise
+                print('HTTPS_RETRY_'+reason(e),flush=True)
+                time.sleep(attempt+1)
+    return verify
+
+stage='LOCK'
+def mark(name):
+    global stage
+    stage=name
+    print('CHECK_'+name,flush=True)
+
 def update(m):
     check=m['check']
+    mark('LAYOUT')
     old,fid=m['layout']()
+    mark('HEALTH')
     fax=m['health'](m['FAX'])
     check(fax[0]==fid and m['health'](m['APP'])[0]==old,'HEALTH_CHANGED')
+    mark('CONFIG')
     app=m['inspect'](old)
     env=dict(entry.split('=',1) for entry in app['Config']['Env'])
     check(re.fullmatch('[0-9]{6}',env.get('YEMOT_AUDIO_PILOT_CODE','')) and
           env.get('YEMOT_MEMBER_WORKFLOWS')=='yes' and not env.get('YEMOT_MEMBER_DELIVERY')
           and env.get('YEMOT_LINE_AUDIO_DIR')=='/98' and env.get('YEMOT_LINE_AUDIO_TOKEN'),'PILOT_REQUIRED')
+    mark('MEMBER_AUTH')
     m['verify_enabled'](old)
     base=app['Image']
     def files(rev,paths):return {f:m['git']('show',rev+':'+f) for f in paths}
+    mark('VOICE_IMAGE')
     voice='src/mirkam/voice.js'
     check(m['isolated'](base,'cat /app/'+voice)==files(TALK,[voice])[voice],'VOICE_VERSION_REVIEW')
+    mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
+    mark('GIT_VERSIONS')
     previous,target=files(TALK,FILES),files(QUIET,FILES)
     rev=QUIET
     if current==target:
@@ -40,12 +74,15 @@ def update(m):
         if input('Enter to keep. Only when idle type RESTORE to revert to TALK: ')!='RESTORE':return
         rev,target=TALK,previous
     else:check(current==previous,'TALK_VERSION_REVIEW')
+    mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
     if rev==QUIET and input('Only after calls end. Brief restart. Type QUIET: ')!='QUIET':
         print('NO_SERVICE_CHANGE')
         return
+    mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
+    mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
     print('QUIET_INSTALLED_ROUTING_UNCHANGED' if rev==QUIET else 'TALK_RESTORED_ROUTING_UNCHANGED')
 if __name__=='__main__':
@@ -53,8 +90,14 @@ if __name__=='__main__':
     m={'__name__':'release'}
     exec(subprocess.check_output(['git','--no-replace-objects','cat-file','blob',INSTALLER]),m)
     try:
+        m['external_check']=retry_https(m['external_check'],m['Stop'])
         with open('/run/lock/mirkam-release.lock','a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             update(m)
     except m['Stop'] as e:sys.exit(str(e))
-    except Exception:sys.exit('PILOT_CHECK_INCOMPLETE')
+    except Exception as e:
+        frame=e.__traceback__
+        while frame.tb_next:frame=frame.tb_next
+        detail=frame.tb_frame.f_code.co_name
+        if not re.fullmatch(r'[a-zA-Z_]{1,50}',detail):detail='MAIN'
+        sys.exit('QUIET_'+stage+'_'+reason(e)+'_'+detail.upper()+'_L'+str(frame.tb_lineno))
