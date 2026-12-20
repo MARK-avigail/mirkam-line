@@ -255,7 +255,7 @@ export function createVoice(service,transport={}){
             else if(digit==='4'){c=job(c,'coach',async()=>{const result=await service.coach(d.id,uid,'',validate);return {phase:'draft',speech:result.helper};});out=redirect();}
             else if(digit==='6'){service.restore(d.id,uid,d.revision);out=redirect();}
             else if(digit==='5'){c=save({...c,phase:'draft-clarify'});out=record('אמרו את ההשלמה. סיימו בסולמית.',120);}
-            else out=gather(`${d.helper||''} שמעתי: ${d.pending.text}. לאישור 1, להקלטה מחדש 2, לשמוע שוב 3, להצעת ניסוח 4, להוספת פרט 5, לחזרה למקור 6.${d.editing?" לביטול התיקון הקישו אפס.":""}`);
+            else out=gather(`${transport.authorize?'':d.helper||''} שמעתי: ${d.pending.text}. לאישור 1, להקלטה מחדש 2, לשמוע שוב 3, להצעת ניסוח 4, להוספת פרט 5, לחזרה למקור 6.${d.editing?" לביטול התיקון הקישו אפס.":""}`);
           }else if(d.stage==='review'){
             const currentReviewHash=reviewHash(d.id,uid);
             if(c.reviewHash!==currentReviewHash)c=save({...c,reviewHash:currentReviewHash,reviewCompleted:false,reviewIndex:0,presentedReview:null});
@@ -299,7 +299,7 @@ export function createVoice(service,transport={}){
       // Fail closed on technical entry errors; the bridge ends a failed HTTP
       // step. Do not speak internal errors or count them as wrong credentials.
       if(!c||c.phase.startsWith('login-')||c.phase==='entry')return loginUnavailable();
-      out=say(e.message)+gather('אפשר לחזור לתפריט הראשי בהקשה על 8, או לשמור ולצאת בהקשה על 7.');}
+      out=say(transport.authorize?'לא הצלחנו להשלים את הפעולה כעת.':e.message)+gather('אפשר לחזור לתפריט הראשי בהקשה על 8, או לשמור ולצאת בהקשה על 7.');}
     if(c){try{save(c);}catch{
       // Never issue a login question whose nonce was not persisted.
       if(c.phase.startsWith('login-')||c.phase==='entry')return loginUnavailable();
