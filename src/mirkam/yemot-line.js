@@ -49,8 +49,11 @@ async function download(path,token){
 export function createYemotLine(service,{now=Date.now,getAudio=download,workflows=process.env.YEMOT_MEMBER_WORKFLOWS==='yes'&&!!process.env.OPENAI_API_KEY,delivery=process.env.YEMOT_MEMBER_DELIVERY==='yes'}={}){
   // Deployment must opt in separately to capture and delivery. Never accept flags from a caller.
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
-  const send=interactive&&delivery===true;
-  const available=(branch,digit)=>readOnly(branch,digit)||(interactive&&(
+  const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
+  const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true);
+  const send=interactive&&delivery===true&&pilot===undefined;
+  const available=(s,branch,digit)=>readOnly(branch,digit)||(canRecord(s)&&(
+    pilot!==undefined?(branch==='3'&&digit==='1'):
     (branch==='1'&&['1','2'].includes(digit))||(branch==='2'&&digit==='1')||
     (branch==='3'&&['1','2'].includes(digit))||(branch==='5'&&digit==='3')||
     (branch==='4'&&digit==='1'&&send&&service.providers.supports?.('email'))));
@@ -107,6 +110,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       const {user}=identity.authenticate(c.token);
       if(!user.active||user.oversight||c.userId!==user.id||
          (s.uid && s.uid!==user.id)||!phases.has(c.phase))fail();
+      s.pilot=/^\d{6}$/.test(pilot||'')&&user.code===pilot;
+      if(!canRecord(s)&&!['main','branch','family-inbox'].includes(c.phase))fail();
       s.uid=user.id;
       return user;
     }
@@ -123,6 +128,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     // A status poll belongs to the job, never to the next question or an approval.
     if(s.mode==='waiting'&&!['7','8'].includes(value))value=undefined;
     if(s.mode==='audio'){
+      if(s.member&&!canRecord(s))fail();
       const a=audioConfig();
       if(!a||a.dir!==s.dir||![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
       const wav=await getAudio(s.path,a.token);
@@ -154,13 +160,14 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(c.phase==='login-pin'&&c.code!==user.code)fail();
       }else if(c.phase==='branch'){
         // Permit only the original menu's read-only actions including family replies and contacts.
-        const allowed=available(c.branch,value);
+        const allowed=available(s,c.branch,value);
         if(!allowed&&!['7','8','*'].includes(value))
           return ask(s,['האפשרות עדיין לא זמינה בקו','לחזרה לתפריט, הקישו שמונה','לסיום, הקישו שבע'],'keys');
       }
       if(s.mode==='no-audio'&&value==='1')
         return ask(s,'הקלטה אינה זמינה, לחזרה הקישו 8 או לסיום 7','no-audio');
       if(s.mode==='record-choice'&&value==='1'){
+        if(s.member&&!canRecord(s))fail();
         const a=audioConfig();
         if(!a||!c.recordNonce||!c.token||!service.providers.transcribe)fail();
         s.dir=a.dir;s.mode='audio';s.nonce=c.recordNonce;s.field=field();
@@ -199,7 +206,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
       if(signedIn){
-        s.notice=interactive;
+        s.notice=canRecord(s);
         if(!xml.includes('<Redirect')||c.phase!=='main')fail();
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
@@ -213,7 +220,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         s.nonce=c.inputNonce;
         if(!s.nonce)fail();
         if(xml.includes('<Record')){
-          if(s.member&&!interactive)fail();
+          if(s.member&&!canRecord(s))fail();
           if(s.member)return ask(s,[text.replace('להקלטה המתינו לצליל',''),
             'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
           const ready=audioConfig()&&service.providers.transcribe;
@@ -244,13 +251,13 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           return ask(s,'ועכשיו, הקישו את שש הספרות של הקוד האישי','keys',6);
         if(s.member&&c.phase==='main'&&text.includes(BRANCHES[0].title+', הקישו 1')){
           const greeting=text.slice(0,text.lastIndexOf(BRANCHES[0].title+', הקישו 1')).trim().replace(', מה שלומך? אני כאן לעזור','');
-          const open=BRANCHES.filter(b=>b.children.some(item=>available(b.digit,item.digit)));
+          const open=BRANCHES.filter(b=>b.children.some(item=>available(s,b.digit,item.digit)));
           const notice=s.notice;s.notice=false;
-          return ask(s,[greeting,...(notice?['קטעי הדיבור מוקלטים ונשמרים לארבעה חודשים, ובעלת המערכת יכולה להאזין להם לצורך טיפול ובקרה']:[]),...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
+          return ask(s,[greeting,...(notice?['קטעי הדיבור מוקלטים ונשמרים במרקם לארבעה חודשים, ובעלת המערכת יכולה להאזין להם לצורך טיפול ובקרה','גם ימות המשיח שומרת עותק של ההקלטות, כולל הקלטות שלא אושרו',...(s.pilot?['זו בדיקה, אמרו רק משפט לדוגמה ללא פרטים אישיים']:[])]:[]),...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
         }
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
-          const choices=menuChoices(branch.children.filter(item=>available(c.branch,item.digit)));
+          const choices=menuChoices(branch.children.filter(item=>available(s,c.branch,item.digit)));
           if(!choices.length)choices.push('האפשרות עדיין לא זמינה בקו');
           return ask(s,[...choices,'לחזרה לתפריט, הקישו שמונה','לסיום, הקישו שבע'],'keys',n);
         }
