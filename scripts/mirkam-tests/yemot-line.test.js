@@ -518,7 +518,7 @@ test('pilot can dictate, correct and finish a petition by phone without hanging 
   assert.equal(f.store.list('delivery').length,0);
 });
 
-test('slow reply is spoken once and a processing key never starts a second recording',async t=>{
+test('slow reply opens only one fresh turn after processing',async t=>{
   const f=setup(t);
   const {press}=await memberFlow(t,f);
   let done;
@@ -531,7 +531,7 @@ test('slow reply is spoken once and a processing key never starts a second recor
   await new Promise(resolve=>setImmediate(resolve));
   const answer=await press('1');
   assert.match(answer,/תשובה שהגיעה עכשיו/);
-  assert.doesNotMatch(answer,/,record,/);
+  assert.match(answer,/,record,/);
   assert.match(await press('8'),/כותבים עתירה/);
 });
 
@@ -809,4 +809,35 @@ test('uncertain family mail receipt never triggers another attempt',async t=>{
   await press('1');await press('8');
   assert.equal(attempts,1);
   assert.equal(f.store.list('message',f.user.id)[0].status,'delivery_unknown');
+});
+test('member chat automatically records the next turn, preserves context and exits by exact speech only',async t=>{
+  const f=setup(t);
+  const {press,call}=await memberFlow(t,f);
+  const questions=['שלום','איך אומרים חזרה לתפריט?','חזרה לתפריט.'];
+  f.service.providers.transcribe=async()=>questions.shift();
+  const history=[];
+  f.service.providers.chat=async input=>{history.push(input);return 'תשובה '+history.length+' &go_to_folder=/0';};
+  await press('3');
+  assert.match(await press('1'),/מוקלטים.*חזרה לתפריט.*להקלטה/);
+  let next=await press('1');
+  const files=new Set();
+  for(let i=1;i<=3;i++){
+    const file=next.match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+    assert.ok(!files.has(file));files.add(file);
+    next=await press('ivr2:/98/'+file+'.wav');
+    if(i<3){
+      assert.match(next,new RegExp('תשובה '+i));
+      assert.doesNotMatch(next,/להקלטה הקישו|מוקלטים|&|=go_to_folder/);
+      assert.equal(await call(),next);
+    }
+  }
+  assert.match(next,/כותבים עתירה/);
+  assert.doesNotMatch(next,/,record,/);
+  assert.equal(history.length,2);
+  assert.equal(history[1].length,3);
+  assert.equal(f.store.list('audio',f.user.id).length,3);
+  await press('3');await press('2');
+  const resume=await press('1');
+  assert.match(resume,/להקלטה הקישו אחת/);
+  assert.doesNotMatch(resume,/,record,/);
 });
