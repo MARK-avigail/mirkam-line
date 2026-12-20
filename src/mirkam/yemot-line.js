@@ -55,7 +55,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     (branch==='3'&&['1','2'].includes(digit))||(branch==='5'&&digit==='3')||
     (branch==='4'&&digit==='1'&&send&&service.providers.supports?.('email'))));
   const phases=new Set(['main','branch','family-inbox']);
-  if(interactive)for(const phase of ['draft-list','draft','draft-clarify','delivery-channel','conversation-list',
+  if(interactive)for(const phase of ['draft-list','draft','draft-edit','draft-clarify','delivery-channel','conversation-list',
     'chat','ticket','processing','job-error'])phases.add(phase);
   if(send)for(const phase of ['delivery-confirm','contact-list','family-compose','family-review'])phases.add(phase);
   const {store,identity}=service, active=new Map(), audio=new Map();
@@ -230,7 +230,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           if(send&&service.providers.supports?.('email'))actions.push('לבחירת מייל, הקישו אחת');
           if(send&&service.providers.supports?.('fax'))actions.push('לבחירת פקס, הקישו שתיים');
           return ask(s,['העתירה שמורה',...(actions.length?actions:['השליחה עדיין אינה זמינה']),
-             'לחזרה לתפריט בלי לשלוח, הקישו שמונה'],'keys');
+             'להקראה ותיקון הקישו תשע', 'לחזרה לתפריט בלי לשלוח, הקישו שמונה'],'keys');
         }
         if(c.phase==='processing')return ask(s,'העיבוד נמשך, לבדיקה הקישו 1, לחזרה 8','keys');
         const n=Number(xml.match(/<Gather[^>]*numDigits="([16])"/)?.[1]);
