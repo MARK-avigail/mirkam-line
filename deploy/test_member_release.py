@@ -95,4 +95,45 @@ class Deployment(unittest.TestCase):
         with self.assertRaises(OSError):install('old','image',self.fax)
         self.assertEqual(self.running,{'old'})
         self.assertFalse(any(a=='rename' for a,_ in self.ops))
+    def test_reject_without_leaking(self):
+        probe=Path(__file__).with_name('line-auth-status.py').read_bytes()
+        key='sk-'+'z'*30
+        docker=Mock(return_value=b'[[401,"KEY_REJECTED","-"],[400,"INPUT_VALIDATION","-"]]')
+        with patch.dict(install.__globals__,git=Mock(return_value=probe),docker=docker):
+            with self.assertRaisesRegex(m['Stop'],'AI_ACCESS_UNCONFIRMED'):
+                m['verify_ai']('old',key)
+            self.assertNotIn(key,str(docker.call_args.args))
+            self.assertEqual(docker.call_args.kwargs['data'],key.encode())
+            docker.return_value=b'[[400,"INPUT_VALIDATION","-"],[422,"INPUT_VALIDATION","-"]]'
+            m['verify_ai']('old',key)
+    def test_bad_input(self):
+        row=b'OPENAI_API_KEY=dummy\n'
+        for raw,key in [(row+row,'sk-'+'z'*30),(row,'sk-'+'x'*20+'\nMORE=oops'),(b'OTHER=1','sk-'+'x'*20)]:
+            with self.assertRaises(m['Stop']):m['ai_env'](raw,key)
+    def rotate(self,fail):
+        g=install.__globals__
+        path=g['PRIVATE']/'runtime.env'
+        members=g['member_config']()
+        old=b'ENV=dummy\nOPENAI_API_KEY=old\n'
+        path.write_bytes(old)
+        key='sk-'+'z'*30
+        staged=path.with_name('next')
+        updated=m['ai_env'](old,key)
+        staged.write_bytes(updated)
+        def inspect(cid):
+            meta=self.inspect(cid)
+            meta['Image']='image'
+            meta['Config']['Env']=(old if cid=='old' else updated).decode().splitlines()+members
+            return meta
+        self.layout.side_effect=[('old','fax'),('wrong' if fail else self.new,'fax')]
+        with patch.dict(g,inspect=inspect,verify_enabled=Mock()):
+            if fail:
+                with self.assertRaisesRegex(m['Stop'],'POST_INSTALL_REVIEW'):
+                    install('old','image',self.fax,True,True,(staged,key))
+            else:install('old','image',self.fax,True,True,(staged,key))
+        self.assertEqual(path.read_bytes(),old if fail else updated)
+        self.assertEqual(self.running,{'old' if fail else self.new})
+        self.assertNotIn(key,str(self.ops))
+    def test_rotate(self):self.rotate(False)
+    def test_restore_rotated_file(self):self.rotate(True)
 if __name__=='__main__':unittest.main()
