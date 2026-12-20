@@ -150,7 +150,48 @@ def verify_enabled(cid):
     external_check(403)
     print('MEMBER_AUTH_OK_HTTPS_DENIES_ANONYMOUS',flush=True)
 
-def install(old,image,fax,enable=False,upgrade=False):
+def ai_env(raw,key):
+    check(re.fullmatch(r'sk-[a-zA-Z0-9_.=-]{16,512}',key),'KEY_FORMAT')
+    updated,count=re.subn(rb'(?m)^OPENAI_API_KEY=[^\r\n]*',b'OPENAI_API_KEY='+key.encode(),raw)
+    check(count==1 and raw!=updated,'KEY_DUPLICATE_MISSING_OR_UNCHANGED')
+    return updated
+
+def verify_ai(cid,key):
+    # Only the pipe carries the candidate secret. No prompt, recording or generation.
+    scope={'__name__':'probe'}
+    exec(git('cat-file','blob','d77e7b798d6690f07ea10b110dc485109d408c11'),scope)
+    js="process.env.OPENAI_API_KEY=require('fs').readFileSync(0,'utf8');\n"+scope['NODE']
+    result=docker('exec','-i',cid,'node','-e',js,data=key.encode())
+    print(scope['report'](result),flush=True)
+    check(all(status in (400,422) and reason=='INPUT_VALIDATION'
+              for status,reason,_ in json.loads(result)),'AI_ACCESS_UNCONFIRMED')
+
+def update_ai(old,fax):
+    import getpass,warnings
+    check(sys.stdin.isatty() and sys.stdout.isatty(),'TTY_REQUIRED')
+    path=PRIVATE/'runtime.env'
+    st=path.lstat()
+    check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077,'PRIVATE_FILE_REQUIRED')
+    raw=path.read_bytes()
+    with warnings.catch_warnings():
+        warnings.simplefilter('error',getpass.GetPassWarning)
+        key=getpass.getpass('OpenAI project key (hidden): ')
+    updated=ai_env(raw,key)
+    verify_ai(old,key)
+    if input('Brief app restart. Only when idle, type APPLY: ')!='APPLY':
+        print('NO_SERVICE_CHANGE')
+        return
+    check(path.read_bytes()==raw and layout()==(old,fax[0]),'SETTINGS_CHANGED')
+    with tempfile.TemporaryDirectory(dir=PRIVATE) as tmp:
+        staged=Path(tmp)/'runtime.env'
+        with os.fdopen(os.open(staged,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') as f:
+            f.write(updated)
+            f.flush()
+            os.fsync(f.fileno())
+        install(old,inspect(old)['Image'],fax,True,True,(staged,key))
+    print('AI_KEY_UPDATED_NO_GENERATION')
+
+def install(old,image,fax,enable=False,upgrade=False,rotation=None):
     import signal
     meta=inspect(old)
     config=meta['Config']
@@ -162,7 +203,16 @@ def install(old,image,fax,enable=False,upgrade=False):
     env=dict(x.split('=',1) for x in config['Env'])
     check(not any(env.get(k) for k in ('YEMOT_LINE_TEST_ENABLED',
           'YEMOT_LINE_TEST_USER_ID','MIRKAM_ENTRY_PROMPT')),'MENU_SETTINGS_REVIEW')
-    args=['--env-file',str(PRIVATE/'runtime.env')]
+    runtime=PRIVATE/'runtime.env'
+    expected=config['Env'][:]
+    if rotation:
+        staged,key=rotation
+        check(upgrade and enable and meta['Image']==image,'ROTATION_CONTEXT')
+        check(sum(row.startswith('OPENAI_API_KEY=') for row in expected)==1,'KEY_SETTING_REVIEW')
+        expected=['OPENAI_API_KEY='+key if row.startswith('OPENAI_API_KEY=') else row for row in expected]
+        restore=staged.with_name('original.env')
+        os.link(runtime,restore)
+    args=['--env-file',str(staged if rotation else runtime)]
     if (PRIVATE/'yemot.env').is_file() and not any(x.startswith('YEMOT_BRIDGE_TOKEN=') for x in (PRIVATE/'runtime.env').read_text().splitlines()):
         args+=['--env-file',str(PRIVATE/'yemot.env')]
     additions=[]
@@ -186,7 +236,7 @@ def install(old,image,fax,enable=False,upgrade=False):
     started=False
     try:
         candidate=inspect(new)
-        check(sorted(config['Env']+additions)==sorted(candidate['Config']['Env']) and
+        check(sorted(expected+additions)==sorted(candidate['Config']['Env']) and
               all(config.get(k)==candidate['Config'].get(k) for k in
                   ('Cmd','Entrypoint','User','Healthcheck','WorkingDir','Labels','StopSignal'))
               and meta['Mounts']==candidate['Mounts'],'CONTAINER_DRIFT')
@@ -207,12 +257,16 @@ def install(old,image,fax,enable=False,upgrade=False):
               const r=await fetch('http://127.0.0.1:3000/api/yemot/line',{method:'POST'});
               if(r.status!==503||!(r.headers.get('content-type')||'').startsWith('text/plain'))process.exit(1);
             })().catch(()=>process.exit(1))""")
+        if rotation:
+            check(runtime.samefile(restore),'RUNTIME_CHANGED')
+            os.replace(staged,runtime)
         check(layout()==(new,fax[0]) and health(FAX)==fax,'POST_INSTALL_REVIEW')
     except BaseException:
         if not started:
             docker('rm',new)
             raise
         try:
+            if rotation and not staged.exists():os.replace(restore,runtime)
             if inspect(new)['State']['Running']:docker('stop','-t','45',new)
             docker('rm',new)
             if inspect(old)['Name']!='/'+APP:docker('rename',old,APP)
@@ -226,12 +280,15 @@ def install(old,image,fax,enable=False,upgrade=False):
 
 def main():
     check(os.geteuid()==0 and Path.cwd()==Path('/opt/mirkam-line') and
-          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input'],['--update-family']),'WRONG_CONTEXT')
+          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input'],['--update-family'],['--update-ai']),'WRONG_CONTEXT')
     with open('/run/lock/mirkam-release.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         old,fid=layout()
         fax=health(FAX)
         check(fax[0]==fid,'FAX_CHANGED')
+        if sys.argv[1]=='--update-ai':
+            verify_enabled(old)
+            return update_ai(old,fax)
         if sys.argv[1] in ('--update-input','--update-family'):
             family=sys.argv[1]=='--update-family'
             check(sys.stdin.isatty(),'TTY_REQUIRED')
