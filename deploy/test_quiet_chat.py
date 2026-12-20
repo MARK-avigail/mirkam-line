@@ -34,3 +34,21 @@ class Quiet(unittest.TestCase):
         self.assertNotIn('private',str(log.call_args_list))
         self.assertIn('total=45',str(log.call_args_list))
         self.h['install'].assert_not_called()
+    def test_transient_https_retry(self):
+        import socket
+        probe=Mock(side_effect=[socket.gaierror('hidden'),TimeoutError('hidden'),None])
+        with patch('time.sleep'),patch('builtins.print') as out:
+            q['retry_https'](probe,RuntimeError)(403)
+        self.assertEqual(probe.call_count,3)
+        self.assertNotIn('hidden',str(out.call_args_list))
+    def test_never_bypass_guard(self):
+        import ssl
+        for error in (ssl.SSLCertVerificationError(),RuntimeError('HTTPS_GUARD_FAILED')):
+            probe=Mock(side_effect=error)
+            with self.assertRaises(type(error)):q['retry_https'](probe,RuntimeError)(403)
+            probe.assert_called_once_with(403)
+    def test_timeout_blocks_install(self):
+        self.h['verify_enabled'].side_effect=TimeoutError('private')
+        with self.assertRaises(TimeoutError):self.run_action('QUIET')
+        self.assertEqual(q['update'].__globals__['stage'],'MEMBER_AUTH')
+        self.h['install'].assert_not_called()
