@@ -170,4 +170,28 @@ class Deployment(unittest.TestCase):
             self.assertEqual(path.stat().st_mode&0o777,0o600)
             m['audio_pilot']('old',self.fax,True)
             self.assertEqual(path.read_bytes(),raw)
+
+    def test_phone_paste(self):
+        key='fixture.'+'a'*32+'.'+'b'*40
+        ask=Mock(side_effect=['\u200f123456 ','\u2066 '+key+'\u2069\u200e '])
+        self.assertEqual(m['read_pilot_settings']([], 'admin', ask)['YEMOT_LINE_AUDIO_TOKEN'],key)
+
+    def test_retry_only_invalid_field(self):
+        key='a'*36
+        ask=Mock(side_effect=['123456','','x'*20,key])
+        with patch('builtins.print') as output:
+            self.assertEqual(m['read_pilot_settings']([], 'admin', ask)['YEMOT_LINE_AUDIO_TOKEN'],key)
+        self.assertNotIn(key,str(output.call_args_list))
+        self.assertIn('KEY_EMPTY',str(output.call_args_list))
+        self.assertIn('KEY_TOO_SHORT',str(output.call_args_list))
+        self.assertEqual(ask.call_count,4)
+
+    def test_reject_internal_spaces_and_conflicts(self):
+        key='a'*36
+        ask=Mock(side_effect=['123456',key,'b'*36,key+' '+key])
+        with patch('builtins.print') as output,self.assertRaisesRegex(m['Stop'],'NO_SERVICE_CHANGE'):
+            m['read_pilot_settings'](['OTHER='+'b'*36],key,ask)
+        for flag in ['USE_SEPARATE_KEY','KEY_ALREADY_IN_APP','KEY_INVALID_CHARACTERS']:
+            self.assertIn(flag,str(output.call_args_list))
+        self.assertNotIn(key,str(output.call_args_list))
 if __name__=='__main__':unittest.main()
