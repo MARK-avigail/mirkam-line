@@ -194,4 +194,12 @@ class Deployment(unittest.TestCase):
         for flag in ['USE_SEPARATE_KEY','KEY_ALREADY_IN_APP','KEY_INVALID_CHARACTERS']:
             self.assertIn(flag,str(output.call_args_list))
         self.assertNotIn(key,str(output.call_args_list))
+    def test_mail_only_for_existing_pilot(self):
+        pilot=['YEMOT_MEMBER_WORKFLOWS=yes','YEMOT_AUDIO_PILOT_CODE=123456','YEMOT_LINE_AUDIO_TOKEN=fake','YEMOT_LINE_AUDIO_DIR=/98']
+        settings={'YEMOT_PILOT_FAMILY_MAIL':'yes'}
+        on=m['pilot_env'](pilot,settings)
+        self.assertEqual(on,pilot+['YEMOT_PILOT_FAMILY_MAIL=yes'])
+        self.assertEqual(m['pilot_env'](on,{}),[])
+        for invalid in [[],pilot[1:],on,pilot+['YEMOT_MEMBER_DELIVERY=yes']]:
+            with self.assertRaises(m['Stop']):m['pilot_env'](invalid,settings)
 if __name__=='__main__':unittest.main()
