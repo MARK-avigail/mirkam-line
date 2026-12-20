@@ -293,9 +293,34 @@ def pilot_env(env,settings):
     check(not PILOT_FIELDS.intersection(existing) and settings.keys()==PILOT_FIELDS,'PILOT_CONFLICT')
     token=settings['YEMOT_LINE_AUDIO_TOKEN']
     check(settings['YEMOT_LINE_AUDIO_DIR']=='/98' and settings['YEMOT_MEMBER_WORKFLOWS']=='yes'
-          and re.fullmatch('[0-9]{6}',settings['YEMOT_AUDIO_PILOT_CODE'])
-          and re.fullmatch('[a-zA-Z0-9_.=-]{25,512}',token) and token not in existing.values(),'PILOT_SETTINGS_INVALID')
+          and re.fullmatch('[0-9]{6}',settings['YEMOT_AUDIO_PILOT_CODE']),'PILOT_SETTINGS_INVALID')
+    check(token,'KEY_EMPTY')
+    check(len(token)>=25,'KEY_TOO_SHORT')
+    check(len(token)<=512,'KEY_TOO_LONG')
+    check(re.fullmatch('[a-zA-Z0-9_.=-]+',token),'KEY_INVALID_CHARACTERS')
+    check(token not in existing.values(),'KEY_ALREADY_IN_APP')
     return env+[k+'='+v for k,v in settings.items()]
+
+def read_pilot_settings(env,admin,ask):
+    # Strip phone clipboard padding and directional marks only at the edges.
+    padding=' \t\r\n\u00a0\u200b\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff'
+    for _ in range(3):
+        code=ask('Test user code (6 digits, not PIN): ').strip(padding)
+        if re.fullmatch('[0-9]{6}',code):break
+        print('CODE_FORMAT_RETRY',flush=True)
+    else:raise Stop('NO_SERVICE_CHANGE')
+    for _ in range(3):
+        token=ask('Restricted Yemot key (hidden): ').strip(padding)
+        settings=dict(YEMOT_LINE_AUDIO_TOKEN=token,YEMOT_LINE_AUDIO_DIR='/98',
+                      YEMOT_AUDIO_PILOT_CODE=code,YEMOT_MEMBER_WORKFLOWS='yes')
+        try:
+            check(token!=admin,'USE_SEPARATE_KEY')
+            pilot_env(env,settings)
+            return settings
+        except Stop as error:
+            if not str(error).startswith(('KEY_','USE_SEPARATE_KEY')):raise
+            print(str(error)+' - paste only the dedicated key',flush=True)
+    raise Stop('NO_SERVICE_CHANGE')
 
 def audio_pilot(old,fax,disable):
     import getpass,warnings
@@ -332,13 +357,8 @@ def audio_pilot(old,fax,disable):
         if installed!=target:image=build(base,{src:target},tests)
         else:verify(base,{src:target},tests)
         print('PILOT_ISOLATED_TESTS_OK')
-        code=getpass.getpass('Test user code (6 digits, not PIN): ')
-        check(re.fullmatch('[0-9]{6}',code),'CODE_FORMAT')
-        token=getpass.getpass('Restricted Yemot key (hidden): ')
-        settings=dict(YEMOT_LINE_AUDIO_TOKEN=token,YEMOT_LINE_AUDIO_DIR='/98',
-                      YEMOT_AUDIO_PILOT_CODE=code,YEMOT_MEMBER_WORKFLOWS='yes')
-        pilot_env(env,settings)
-        check(token!=admin,'USE_SEPARATE_KEY')
+        settings=read_pilot_settings(env,admin,getpass.getpass)
+        token=settings['YEMOT_LINE_AUDIO_TOKEN']
         try:match=query('GetSession',token).get('username')==system
         except Exception:match=False
         check(match,'PILOT_SESSION_UNVERIFIED')
