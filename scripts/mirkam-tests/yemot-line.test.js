@@ -354,3 +354,146 @@ test('member hears only available choices with original numbering',async t=>{
     assert.equal(digits(await press('8')),'245');
   }
 });
+
+async function memberFlow(t,f,delivery=false){
+  enableMemberMenu();
+  process.env.YEMOT_LINE_AUDIO_DIR='/98';
+  process.env.YEMOT_LINE_AUDIO_TOKEN='test-'+'z'.repeat(32);
+  f.service.providers.transcribe=async()=> 'שאלה לדוגמה';
+  const line=createYemotLine(f.service,{workflows:true,delivery,getAudio:async()=>{
+    const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);return wav;
+  }});
+  const form=new URLSearchParams();
+  const call=()=>line.handle('member-flow',form,true);
+  let text=await call();
+  const press=async digit=>{
+    form.set(field(text),digit);
+    text=await call();
+    assert.doesNotMatch(text,/go_to_folder=hangup/);
+    return text;
+  };
+  await press(f.user.code);
+  assert.match(await press(f.pin),/מוקלטים/);
+  return {press,call,settle:async()=>{
+    for(let i=0;i<6&&text.includes('Ok,WAIT');i++){
+      await new Promise(r=>setImmediate(r));
+      await press('WAIT');
+    }
+    return text;
+  }};
+}
+
+test('member question uses one recording and a status poll cannot select the next action',async t=>{
+  const f=setup(t);
+  let chats=0;
+  f.service.providers.chat=async()=>{chats++;return 'שלום מהעוזרת';};
+  const {press,settle}=await memberFlow(t,f);
+  for(const k of ['3','1'])await press(k);
+  const prompt=await press('1');
+  const file=prompt.match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  await press('ivr2:/98/'+file+'.wav');
+  assert.match(await settle(),/שלום מהעוזרת/);
+  assert.equal(chats,1);
+  assert.match(await press('8'),/כותבים עתירה/);
+});
+
+for(const channel of ['email','fax','disabled'])test('edited petition stays connected after review '+channel,async t=>{
+  const f=setup(t),s=f.service,u=f.user.id;
+  const {TOPICS}=await import('../../src/mirkam/workflow.js');
+  const target=s.setDestination({name:'בית משפט לדוגמה',prisons:['בדיקה'],email:'court@example.test',fax:'+97212345678',verifiedSource:'מקור לבדיקה'},'owner');
+  let d=s.createDraft(u,false);
+  d=s.confirmProfile(d.id,u,d.revision);
+  d=s.chooseCourt(d.id,u,target.id,d.revision);
+  for(const topic of TOPICS){
+    if(!topic.required)d=s.skip(d.id,u,d.revision);
+    else{
+      d=s.answer(d.id,u,'ערך לבדיקה',d.revision);
+      d=s.confirmAnswer(d.id,u,true,d.revision);
+    }
+  }
+  d=s.edit(d.id,u,'subject',d.revision);
+  d=s.answer(d.id,u,'נושא מתוקן',d.revision);
+  d=s.confirmAnswer(d.id,u,true,d.revision);
+  const sent=[];
+  s.providers.supports=()=>true;
+  s.providers.deliver=async payload=>{
+    sent.push(payload);
+    return {status:channel==='fax'?'accepted_by_fax_provider':'accepted_by_mail_server'};
+  };
+  const {press,settle,call}=await memberFlow(t,f,channel!=='disabled');
+  await press('2');await press('1');
+  let heard='';
+  for(let i=0;i<30;i++){
+    const prompt=await press('1');heard+=prompt;
+    if(prompt.includes('העתירה שמורה'))break;
+  }
+  assert.match(heard,/נושא מתוקן/);
+  assert.match(heard,/העתירה שמורה/);
+  assert.equal(sent.length,0);
+  if(channel==='disabled'){
+    assert.match(await press('1'),/אינו זמין/);
+    assert.match(await press('8'),/כותבים עתירה/);
+    assert.equal(sent.length,0);return;
+  }
+  const confirm=await press(channel==='fax'?'2':'1');
+  assert.match(confirm,/לאישור ושליחה/);
+  assert.equal(sent.length,0);
+  await press('1');
+  const result=await settle();
+  assert.match(result,/כותבים עתירה/);
+  assert.match(result,/קיבל את המסמכים/);
+  await call();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].channel,channel);
+  assert.ok(sent[0].documents.some(doc=>doc.text.includes('נושא מתוקן')));
+  assert.match(await press('5'),/המינוי/);
+});
+
+test('member can dictate, correct and finish a petition by phone without hanging up',async t=>{
+  const f=setup(t);
+  const {TOPICS}=await import('../../src/mirkam/workflow.js');
+  f.service.setDestination({name:'מחוזי לדוגמה',prisons:['בדיקה'],email:'court@example.test',verifiedSource:'מקור לבדיקה'},'owner');
+  const {press,settle}=await memberFlow(t,f);
+  for(const key of ['1','2','1','1'])await press(key);
+  const dictate=async text=>{
+    f.service.providers.transcribe=async()=>text;
+    const prompt=await press('1');
+    const file=prompt.match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+    assert.ok(file,prompt);
+    await press('ivr2:/98/'+file[1]+'.wav');
+    assert.match(await settle(),/לאישור/);
+  };
+  let result;
+  for(const topic of TOPICS){
+    if(!topic.required){result=await press('0');continue;}
+    if(topic.key==='subject'){
+      await dictate('טקסט ישן');
+      await press('2');
+    }
+    await dictate('טקסט מתוקן');
+    result=await press('1');
+  }
+  assert.match(result,/טקסט מתוקן/);
+  assert.doesNotMatch(result,/טקסט ישן/);
+  for(let i=0;i<30&&!result.includes('העתירה שמורה');i++)result=await press('1');
+  assert.match(result,/העתירה שמורה/);
+  assert.match(await press('8'),/כותבים עתירה/);
+  assert.equal(f.store.list('delivery').length,0);
+});
+
+test('slow reply is spoken once and a processing key never starts a second recording',async t=>{
+  const f=setup(t);
+  const {press}=await memberFlow(t,f);
+  let done;
+  const reply=new Promise(resolve=>{done=resolve;});
+  f.service.providers.chat=()=>reply;
+  await press('3');await press('1');
+  const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  assert.match(await press('ivr2:/98/'+file+'.wav'),/Ok,WAIT/);
+  done('תשובה שהגיעה עכשיו');
+  await new Promise(resolve=>setImmediate(resolve));
+  const answer=await press('1');
+  assert.match(answer,/תשובה שהגיעה עכשיו/);
+  assert.doesNotMatch(answer,/,record,/);
+  assert.match(await press('8'),/כותבים עתירה/);
+});
