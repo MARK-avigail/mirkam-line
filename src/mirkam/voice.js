@@ -306,6 +306,9 @@ export function createVoice(service,transport={}){
           else{c=save({...c,deliveryPresented:c.nonce});out=gather(`החבילה תישלח אל ${target.name}. ${d.approval.channel==='fax'?'בפקס למספר '+String(target.fax).split('').join(' '):'במייל לכתובת '+String(target.email).split('').join(' ')}. לאישור ושליחה הקישו 1. להקראה ותיקון 9. לחזרה בלי שליחה 8.`);}
         }else if(['chat','family-compose','ticket'].includes(c.phase)){
           if(data.RecordingUrl){const phase=c.phase;c=job(c,'transcribe',async()=>{const providerId=data.RecordingSid||data.RecordingUrl;retain(uid,providerId,{kind:phase,callId:c.id});const text=await service.withAIUsage(uid,()=>transcribe(data.RecordingUrl));validate();
+            if(phase==='chat'&&transport.chatVoiceExit?.(c.id)&&
+              /^(?:חזרה לתפריט|חזור לתפריט|תחזור לתפריט|חזרי לתפריט|חזרה לתפריט הראשי|תפריט ראשי)$/u.test(String(text).replace(/[.,!?״"׳]+/gu,'').replace(/\s+/gu,' ').trim()))
+              return {phase:'main',speech:null,conversationId:null};
             if(phase==='chat'){const conv=store.owned('conversation',c.conversationId,uid),r=await service.chat(conv.id,uid,text,conv.revision,validate,{channel:'telephone'});return {phase:'chat',speech:r.messages.at(-1).text};}
             if(phase==='ticket')return {phase:'ticket-review',ticketText:text,ticketPresented:false};
             const contact=store.owned('contact',c.contactId,uid);
