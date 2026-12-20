@@ -158,7 +158,7 @@ export function createVoice(service,transport={}){
         }
         else if(digit==='7'){c=save({...c,phase:'main',draftId:null});out=say('העבודה שאושרה נשמרה. להתראות.')+'<Hangup/>';}
         else if(digit==='*'){out=gather('לשמירה ויציאה הקישו 7. לחזרה לתפריט הראשי 8. לעזרה 9. לדילוג על פרט רשות 0. בזמן הקלטה סולמית מסיימת את ההקלטה.');}
-        else if(digit==='8'){c=save({...c,phase:'main',speech:null,error:null,recordNonce:null,messagePresented:null,deliveryPresented:null});out=redirect();}
+        else if(digit==='8'){c=save({...c,phase:'main',speech:null,error:null,ticketText:null,ticketPresented:false,recordNonce:null,messagePresented:null,deliveryPresented:null});out=redirect();}
         else if(c.phase==='job-error'){
           // Never replay a failed recording or an approved delivery automatically.
           if(c.authRejected){
@@ -200,25 +200,43 @@ export function createVoice(service,transport={}){
           else if(b.digit==='1'&&['1','2'].includes(digit)){const d=service.createDraft(uid,digit==='1');c=save({...c,draftId:d.id,phase:'draft',courtPage:0,reviewIndex:0,reviewHash:null});out=redirect();}
           else if(b.digit==='2'&&digit==='1'){c=save({...c,phase:'draft-list',listPage:0});out=redirect();}
           else if(b.digit==='2'&&['2','3'].includes(digit)){const items=store.list(digit==='2'?'version':'delivery',uid);out=say(items.length?items.slice(0,8).map((v,i)=>`${i+1}. ${digit==='2'?'גרסת מסמך':deliveryStatus(v.status)}. ${new Date(v.createdAt).toLocaleDateString('he-IL')}`).join('. '):'אין פריטים שמורים.')+gather('לחזרה לתפריט הראשי הקישו 8.');}
-          else if(b.digit==='3'&&digit==='1'&&service.membership(uid).status==='expired'){
+          else if((b.digit==='3'||(b.digit==='4'&&digit==='1')||(b.digit==='5'&&digit==='3'))&&service.membership(uid).status==='expired'){
             out=gather('המינוי אינו פעיל כרגע. לחידוש פנו למשרד החברה. לחזרה לתפריט הראשי הקישו שמונה.');
           }
           else if(b.digit==='3'){if(digit==='1'){const conv=service.newConversation(uid,'שיחה '+new Date().toLocaleDateString('he-IL'));c=save({...c,conversationId:conv.id,phase:'chat'});out=redirect();}else if(digit==='2'){c=save({...c,phase:'conversation-list',listPage:0});out=redirect();}else out=redirect();}
-          else if(b.digit==='4'&&digit==='1'){c=save({...c,phase:'contact-list',listPage:0});out=redirect();}
+          else if(b.digit==='4'&&digit==='1'){
+            if(!service.contacts(uid).length)out=gather('עדיין אין אנשי קשר מאושרים. כדי לבקש מהמשרד להוסיף איש קשר, חזרו לתפריט בשמונה, הקישו חמש ואז שלוש.');
+            else{c=save({...c,phase:'contact-list',listPage:0,shownItems:null,messageId:null,messagePresented:null});out=redirect();}
+          }
           else if(b.digit==='4'&&digit==='2'){c={...c,familyReadMessage:null,familyReadPart:0};out=familyMail(uid);}
           else if(b.digit==='4'&&digit==='3'){out=gather((service.contacts(uid).map(x=>x.name).join('. ')||'אין אנשי קשר מאושרים. אפשר לפנות למשרד.')+ ' לחזרה הקישו 8.');}
           else if(b.digit==='5'&&digit==='1'){out=gather((store.list('announcement','all').filter(a=>a.active).map(a=>a.text).join('. ')||'אין הודעות חדשות.')+ ' לחזרה הקישו 8.');}
           else if(b.digit==='5'&&digit==='2'){out=membershipSpeech(service,uid)+gather('לחזרה הקישו 8.');}
-          else if(b.digit==='5'&&digit==='3'){c=save({...c,phase:'ticket'});out=redirect();}else out=redirect();
+          else if(b.digit==='5'&&digit==='3'){c=save({...c,phase:'ticket',ticketText:null,ticketPresented:false});out=redirect();}else out=redirect();
         }else if(c.phase==='family-inbox'){out=familyMail(uid,digit);
         }else if(['draft-list','conversation-list','contact-list'].includes(c.phase)){
           const items=c.phase==='draft-list'?store.list('draft',uid).filter(d=>!['sending','archived','delivery-unknown'].includes(d.stage)):c.phase==='conversation-list'?store.list('conversation',uid):service.contacts(uid);
           const pages=Math.max(1,Math.ceil(items.length/6));let page=Math.min(c.listPage||0,pages-1);
           if(digit==='0')page=(page+1)%pages;
           c=save({...c,listPage:page});const visible=items.slice(page*6,page*6+6);
-          const chosen=/^[1-6]$/.test(digit)?visible[Number(digit)-1]:null;
-          if(chosen){c=save({...c,...(c.phase==='draft-list'?{draftId:chosen.id,phase:'draft'}:c.phase==='conversation-list'?{conversationId:chosen.id,phase:'chat'}:{contactId:chosen.id,phase:'family-compose'})});out=redirect();}
-          else out=items.length?gather(visible.map((x,i)=>`${x.name||x.answers?.subject||'טיוטה שמורה'}, הקישו ${i+1}`).join('. ')+(pages>1?`. עמוד ${page+1} מתוך ${pages}. לרשימה הבאה הקישו 0.`:'')+' לחזרה 8. לשמירה ויציאה 7.'):say('אין פריטים שמורים.')+gather('לחזרה הקישו 8.');
+          const index=/^[1-6]$/.test(digit)?Number(digit)-1:-1;
+          const shownItems=visible.map(x=>x.id+'@'+x.revision);
+          const stale=index>=0&&c.shownItems?.[index]!==shownItems[index];
+          const chosen=!stale&&visible[index];
+          if(chosen){
+            let next;
+            if(c.phase==='draft-list')next={draftId:chosen.id,phase:'draft',reviewIndex:0,reviewHash:null,reviewCompleted:false,presentedReview:null,courtPage:0};
+            else if(c.phase==='conversation-list')next={conversationId:chosen.id,phase:'chat',speech:null};
+            else{
+              const draft=store.list('message',uid).find(m=>m.direction==='outgoing'&&m.status==='review'&&m.contactId===chosen.id&&m.contactRevision===chosen.revision);
+              next={contactId:chosen.id,contactRevision:chosen.revision,phase:draft?'family-review':'family-compose',messageId:draft?.id||null,messagePresented:null,mailPart:0,speech:null};
+            }
+            c=save({...c,...next,shownItems:null});out=redirect();
+          }else{
+            c=save({...c,shownItems});
+            const intro=(stale?'הרשימה השתנתה. בחרו שוב. ':'')+(c.phase==='contact-list'?'למי לשלוח מייל? ':'');
+            out=items.length?gather(intro+visible.map((x,i)=>`${x.name||x.answers?.subject||'טיוטה שמורה'}, הקישו ${i+1}`).join('. ')+(pages>1?`. עמוד ${page+1} מתוך ${pages}. לרשימה הבאה הקישו 0.`:'')+' לחזרה 8. לשמירה ויציאה 7.'):say('אין פריטים שמורים.')+gather('לחזרה הקישו 8.');
+          }
         }else if(c.phase==='draft-edit'){
           const d=service.draft(c.draftId,uid);
           if(d.stage!=='review'||d.revision!==c.editRevision||reviewHash(d.id,uid)!==c.reviewHash){
@@ -289,15 +307,57 @@ export function createVoice(service,transport={}){
         }else if(['chat','family-compose','ticket'].includes(c.phase)){
           if(data.RecordingUrl){const phase=c.phase;c=job(c,'transcribe',async()=>{const providerId=data.RecordingSid||data.RecordingUrl;retain(uid,providerId,{kind:phase,callId:c.id});const text=await service.withAIUsage(uid,()=>transcribe(data.RecordingUrl));validate();
             if(phase==='chat'){const conv=store.owned('conversation',c.conversationId,uid),r=await service.chat(conv.id,uid,text,conv.revision,validate,{channel:'telephone'});return {phase:'chat',speech:r.messages.at(-1).text};}
-            if(phase==='ticket'){service.ticket(uid,text);return {phase:'main',speech:'הפנייה נשמרה למשרד.'};}
-            const message=service.compose(uid,c.contactId,text);return {phase:'family-review',messageId:message.id};});out=redirect();}
+            if(phase==='ticket')return {phase:'ticket-review',ticketText:text,ticketPresented:false};
+            const contact=store.owned('contact',c.contactId,uid);
+            if(contact.revision!==c.contactRevision||!contact.active||!contact.approved)
+              return {phase:'main',speech:'פרטי איש הקשר השתנו. ההודעה לא נשלחה.'};
+            const message=store.atomic(()=>{
+              const created=service.compose(uid,c.contactId,text);
+              if(c.messageId){
+                const old=store.owned('message',c.messageId,uid);
+                if(old.status!=='review'||old.contactId!==c.contactId||old.revision!==c.editMessageRevision)throw Error();
+                store.put('message',{...old,status:'replaced'},old.revision);
+              }
+              return created;
+            });
+            return {phase:'family-review',messageId:message.id,messagePresented:null,mailPart:0};});out=redirect();}
           else {const completion=c.speech;c={...c,speech:null};out=record(completion|| (c.phase==='chat'?'אני כאן. מה תרצו לשאול?':c.phase==='ticket'?'ספרו מה תרצו להעביר למשרד.':'מה תרצו לכתוב למשפחה? בסיום הקישו סולמית. נשמיע את הנוסח לבדיקה לפני השליחה.'));}
+        }else if(c.phase==='ticket-review'){
+          if(digit==='1'&&c.ticketPresented&&c.ticketText){
+            c=store.atomic(()=>{
+              service.ticket(uid,c.ticketText);
+              return save({...c,phase:'main',ticketText:null,ticketPresented:false,speech:'הפנייה נשמרה למשרד.'});
+            });
+            out=redirect();
+          }else if(digit==='2'){
+            c=save({...c,phase:'ticket',ticketText:null,ticketPresented:false});out=redirect();
+          }else{
+            c=save({...c,ticketPresented:true});
+            out=gather('הפנייה למשרד, '+c.ticketText+', לאישור הקישו אחת, להקלטה מחדש שתיים, לביטול שמונה.');
+          }
         }else if(c.phase==='family-review'){
           const m=store.owned('message',c.messageId,uid),contact=store.owned('contact',m.contactId,uid);
-          if(!['review','approved'].includes(m.status)){out=say(m.status==='accepted_by_mail_server'?'שרת המייל כבר קיבל את ההודעה.':'מצב המשלוח אינו ודאי. יש לבדוק עם המשרד לפני ניסיון נוסף.')+gather('לחזרה לתפריט הראשי הקישו 8.');}
-          else if(digit==='1'&&c.messagePresented===m.id){const approved=m.status==='approved'?m:service.approveMessage(m.id,uid,true,m.revision);c=job(c,'family-mail',async()=>{await service.sendMessage(approved.id,uid,approved.revision);return {phase:'main',speech:'שרת המייל קיבל את ההודעה. זו אינה הוכחת קריאה.'};});out=redirect();}
-          else if(digit==='2'){c=save({...c,phase:'family-compose',messagePresented:null,speech:null});out=redirect();}
-          else{c=save({...c,messagePresented:m.id});out=gather(`זו ההודעה שנקלטה עבור ${contact.name}. בדקו שהמילים מדויקות: ${m.text}. אם הכול נכון, לאישור ושליחה הקישו 1. לתיקון בהקלטה מחדש 2. לשמיעה חוזרת 3. לחזרה בלי לשלוח 8.`);}
+          const canSend=service.membership(uid).status!=='expired'&&(transport.familyDelivery?transport.familyDelivery():true);
+          const parts=reviewSegments(m.text),stamp=m.id+'@'+m.revision;
+          let part=c.messagePresented===stamp?Math.min(c.mailPart||0,parts.length-1):0;
+          if(!contact.active||!contact.approved||contact.revision!==m.contactRevision||m.contactId!==c.contactId||m.status!=='review'||m.direction!=='outgoing'){
+            c=save({...c,phase:'main',messagePresented:null,speech:'פרטי ההודעה השתנו. לא בוצעה שליחה נוספת.'});out=redirect();
+          }else if(digit==='1'&&c.messagePresented===stamp&&part===parts.length-1&&canSend&&c.mailOffered){
+            const approved=service.approveMessage(m.id,uid,true,m.revision);
+            c=job(c,'family-mail',async()=>{
+              validate();
+              await service.sendMessage(approved.id,uid,approved.revision);
+              return {phase:'main',messagePresented:null,speech:'שרת המייל קיבל את ההודעה. זו אינה הוכחת קריאה.'};
+            });out=redirect();
+          }else if(digit==='2'&&c.messagePresented===stamp){
+            c=save({...c,phase:'family-compose',editMessageRevision:m.revision,messagePresented:null,speech:null});out=redirect();
+          }else{
+            if(digit==='1'&&c.messagePresented===stamp&&part<parts.length-1)part++;
+            const last=part===parts.length-1;
+            c=save({...c,messagePresented:stamp,mailPart:part,mailOffered:last&&canSend});
+            const action=!last?'להמשך הקישו אחת':canSend?'לאישור ושליחה הקישו אחת':'הטיוטה נשמרה, השליחה אינה זמינה כרגע';
+            out=gather(`מייל עבור ${contact.name}, ${parts[part]}, ${action}, להקלטה מחדש שתיים, לשמיעה חוזרת שלוש, לשמירה בלי שליחה שמונה.`);
+          }
         }else{c=save({...c,phase:'main'});out=redirect();}
         if(c.error){out=say(c.error)+out;c=save({...c,error:null});}
       }
