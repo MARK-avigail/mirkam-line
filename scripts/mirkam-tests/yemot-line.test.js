@@ -599,7 +599,7 @@ test('pilot supports assisted petitions and new chat, while keeping delivery dis
   assert.match(await press('1'),/לאישור הפרטים/);
   assert.equal(f.store.list('draft',f.user.id).length,1);
   await press('8');await press('4');
-  assert.match(await press('1'),/עדיין לא זמינה/);
+  assert.match(await press('1'),/אין אנשי קשר מאושרים/);
   await press('8');await press('3');
   const opening=await press('1');
   assert.match(opening,/מוקלטים.*להקלטה/);
@@ -709,4 +709,104 @@ test('expired trial explains why 3 then 1 cannot open chat and allows return',as
   assert.doesNotMatch(reply,/record,|לא הצלחנו להשלים/);
   assert.equal(f.store.list('conversation').length,0);
   assert.match(await press('8'),/מדברים עם ליין/);
+});
+
+async function pilotMail(t,enabled=true){
+  const f=setup(t),sent=[];
+  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  if(enabled)process.env.YEMOT_PILOT_FAMILY_MAIL='yes';
+  const contact=f.service.approveContact(f.user.id,{name:'רחל',email:'family@example.test'},'owner');
+  f.service.providers.supports=channel=>channel==='email';
+  f.service.providers.familyMail=async msg=>{sent.push(msg);return {status:'accepted_by_mail_server'};};
+  const flow=await memberFlow(t,f);
+  const {press}=flow;
+  async function dictate(text){
+    f.service.providers.transcribe=async()=>text;
+    const prompt=await press('1');
+    const file=prompt.match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+    assert.ok(file,prompt);
+    return press('ivr2:/98/'+file[1]+'.wav');
+  }
+  return {...flow,f,sent,contact,dictate};
+}
+test('all thirteen choices are announced for the pilot with original numbering',async t=>{
+  const {press}=await pilotMail(t);
+  const names=['','אחת','שתיים','שלוש','ארבע','חמש'];
+  for(const b of BRANCHES){
+    const text=await press(b.digit);
+    const announced=Array.from(text.matchAll(/הקישו (אחת|שתיים|שלוש|ארבע|חמש)/g),m=>String(names.indexOf(m[1])));
+    assert.deepEqual(announced,b.children.map(x=>x.digit),text);
+    await press('8');
+  }
+});
+test('4 1 records, corrects, saves, reopens and sends only the confirmed family email once',async t=>{
+  const {press,call,sent,dictate,f}=await pilotMail(t);
+  assert.match(await press('4'),/לכתיבת מייל/);
+  assert.match(await press('1'),/רחל/);
+  assert.match(await press('1'),/להקלטה/);
+  assert.match(await dictate('טיוטה ראשונה'),/רחל.*טיוטה ראשונה.*לאישור ושליחה/);
+  assert.match(await press('3'),/טיוטה ראשונה/);
+  await press('2');
+  assert.match(await dictate('הודעה מתוקנת'),/הודעה מתוקנת/);
+  await press('8');await press('4');await press('1');
+  assert.match(await press('1'),/הודעה מתוקנת/);
+  assert.equal(sent.length,0);
+  assert.match(await press('1'),/שרת המייל קיבל.*כותבים עתירה/);
+  await call();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].to,'family@example.test');
+  assert.equal(sent[0].text,'הודעה מתוקנת');
+  assert.equal(f.store.list('message',f.user.id).filter(m=>m.status==='review').length,0);
+  assert.equal(f.store.list('delivery').length,0);
+});
+test('pilot has no automatic delivery permission and cannot send a draft by pressing 1',async t=>{
+  const {press,dictate,sent}=await pilotMail(t,false);
+  await press('4');await press('1');await press('1');
+  const r=await dictate('טיוטה שמורה');
+  assert.match(r,/הטיוטה נשמרה/);
+  assert.doesNotMatch(r,/לאישור ושליחה/);
+  await press('1');await press('8');assert.equal(sent.length,0);
+});
+test('reject changed contact order before recording and revoked recipient before send',async t=>{
+  const {press,f,contact,sent,dictate}=await pilotMail(t);
+  await press('4');await press('1');
+  f.store.put('contact',{...contact,name:'רות'});
+  assert.match(await press('1'),/הרשימה השתנתה/);
+  await press('1');
+  assert.match(await dictate('הודעה'),/רות/);
+  f.store.put('contact',{...f.store.get('contact',contact.id),active:false});
+  assert.match(await press('1'),/לא בוצעה שליחה/);
+  assert.equal(sent.length,0);
+});
+test('5 3 reviews tickets and 3 2 resumes the saved chat',async t=>{
+  const {f,press,dictate,call}=await pilotMail(t);
+  await press('5');await press('3');
+  assert.match(await dictate('בקשה ראשונה'),/לאישור הקישו/);
+  await press('2');await dictate('בקשה שנייה');
+  assert.equal(f.store.list('ticket').length,0);
+  assert.match(await press('1'),/הפנייה נשמרה/);await call();
+  assert.deepEqual(f.store.list('ticket').map(x=>x.text),['בקשה שנייה']);
+  const conv=f.service.newConversation(f.user.id,'שיחה לשמירה');
+  f.service.providers.chat=async()=> 'שלום שוב';
+  await press('3');assert.match(await press('2'),/שיחה לשמירה/);
+  await press('1');assert.match(await dictate('עוד שאלה'),/שלום שוב/);
+  assert.equal(f.store.get('conversation',conv.id).messages.length,2);
+});
+test('long family mail requires separate confirmation after the last section',async t=>{
+  const {press,dictate,sent}=await pilotMail(t);
+  await press('4');await press('1');await press('1');
+  const text='מילה '.repeat(155)+'סיום';
+  assert.match(await dictate(text),/להמשך הקישו/);
+  assert.match(await press('1'),/סיום.*לאישור ושליחה/);
+  assert.equal(sent.length,0);
+  await press('1');assert.equal(sent[0].text,text);
+});
+test('uncertain family mail receipt never triggers another attempt',async t=>{
+  const {press,dictate,f}=await pilotMail(t);let attempts=0;
+  f.service.providers.familyMail=async()=>{attempts++;throw Error('private');};
+  await press('4');await press('1');await press('1');await dictate('מייל');
+  assert.match(await press('1'),/לפני שליחה נוספת/);
+  await press('1');await press('8');
+  assert.equal(attempts,1);
+  assert.equal(f.store.list('message',f.user.id)[0].status,'delivery_unknown');
 });
