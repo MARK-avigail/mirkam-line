@@ -40,7 +40,7 @@ async function login(f,id='test'){
   }
   assert.match(text,process.env.YEMOT_MEMBER_MENU_ENABLED==='yes'?/,6,1,10,No,no,no,,,1,Ok,EMPTY,$/:/,6,6,30,No$/);
   assert.match(await press(f.user.code),/הקוד האישי/);
-  assert.match(await press(f.pin),/כותבים עתירה/);
+  assert.match(await press(f.pin),/המסמכים והעתירות שלי/);
   return {press,form,menu:text};
 }
 
@@ -240,7 +240,7 @@ test('member menu authenticates concurrent users independently and exposes only 
   for(const kind of ['draft','conversation','delivery','ticket'])assert.equal(f.store.list(kind).length,0);
   f.store.put('user',{...f.service.identity.user(f.user.id),active:false});
   assert.equal(await f.post('first',a.form),end);
-  assert.match(await b.press('8'),/כותבים עתירה/);
+  assert.match(await b.press('8'),/המסמכים והעתירות שלי/);
   await b.press('7');
   assert.equal(f.store.list('token').length,0);
 });
@@ -292,7 +292,7 @@ test('member retries silence and partial DTMF at the right step without acceptin
   assert.match(await press('0'),/חלק מהספרות.*הקוד האישי/);
   assert.match(await press('EMPTY'),/לא התקבלו הקשות.*הקוד האישי/);
   assert.equal(f.store.list('token').length,0);
-  assert.match(await press(f.pin),/כותבים עתירה/);
+  assert.match(await press(f.pin),/המסמכים והעתירות שלי/);
 });
 test('member empty callbacks stop after three attempts and never sign in',async t=>{
   const f=setup(t);enableMemberMenu();
@@ -323,7 +323,7 @@ test('member family menu reads only own approved contacts and incoming replies',
     assert.match(msg,/איחולים מהבית/);
     assert.doesNotMatch(msg,/טיוטה פרטית|מידע נפרד|מרים|example/);
   }
-  assert.match(await press('8'),/כותבים עתירה/);
+  assert.match(await press('8'),/המסמכים והעתירות שלי/);
   await press('4');
   assert.match(await press('1'),/עדיין לא זמינה/);
   assert.equal(f.store.list('message',f.user.id).length,2);
@@ -334,8 +334,20 @@ test('empty family inbox returns to menu and rejects revoked sessions',async t=>
   await press('4');
   assert.match(await press('3'),/אין אנשי קשר מאושרים/);
   assert.match(await press('2'),/אין תשובות חדשות/);
-  assert.match(await press('8'),/כותבים עתירה/);
+  assert.match(await press('8'),/המסמכים והעתירות שלי/);
   await press('4');await press('2');
   f.service.identity.reset(f.user.id,'owner');
   assert.equal(await press('3'),end);
+});
+
+test('member hears only available choices with original numbering',async t=>{
+  const f=setup(t);enableMemberMenu();
+  const {press,menu}=await login(f);
+  const digits=prompt=>[...prompt.matchAll(/הקישו ([1-5])/g)].map(m=>m[1]).join('');
+  assert.equal(digits(menu),'245');
+  for(const [key,options] of [['1',''],['2','23'],['3',''],['4','23'],['5','12']]){
+    const prompt=await press(key);
+    assert.equal(digits(prompt),options);
+    assert.equal(digits(await press('8')),'245');
+  }
 });
