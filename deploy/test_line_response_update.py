@@ -10,7 +10,7 @@ class Update(unittest.TestCase):
            verify_enabled=Mock(),docker=Mock(return_value=b'MEMBERSHIP_OK CONTACTS_OK SMTP_CONFIGURED\nMATCH'),git=lambda op,*a:b'new' if op=='show' else b'old',
            isolated=Mock(return_value=b'old'),build=Mock(return_value='image'),install=Mock())
     def test_install(self):
-        with patch('builtins.input',return_value='DRAFT'):m['update'](self.h)
+        with patch('builtins.input',return_value='TALK'):m['update'](self.h)
         self.h['install'].assert_called_once_with('app','image',('fax',1),enable=True,upgrade=True)
     def test_skip(self):
         with patch('builtins.input',return_value=''):m['update'](self.h)
@@ -48,4 +48,13 @@ class Update(unittest.TestCase):
     def test_missing_smtp(self):
         self.h['docker'].return_value=b'MEMBERSHIP_OK NO_CONTACTS SMTP_MISSING\nMATCH'
         with patch('builtins.input',return_value='MAIL'):m['update'](self.h)
+        self.h['install'].assert_not_called()
+    def test_talk_keeps_mail(self):
+        self.env.append('YEMOT_PILOT_FAMILY_MAIL=yes')
+        with patch('builtins.input',return_value='TALK'):m['update'](self.h)
+        self.h['install'].assert_called_once_with('app','image',('fax',1),enable=True,upgrade=True)
+    def test_talk_rejects_mixed_versions(self):
+        self.h['git']=lambda op,*a:b'new' if op=='show' else (b'mail' if a[-1] in m['PREVIOUS_MAIL'].values() else b'old')
+        self.h['isolated'].side_effect=[b'old',b'mail']
+        with self.assertRaises(AssertionError):m['update'](self.h)
         self.h['install'].assert_not_called()
