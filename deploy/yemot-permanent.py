@@ -65,7 +65,20 @@ def protect():
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, signal.SIG_IGN)
 
-def probe(h, token):
+def audit_entry(read, original, payload, verify):
+    first = read()
+    if first == payload:
+        report('ROOT_DIRECT_API_MATCH')
+    elif first == original:
+        report('ROOT_ORIGINAL_MENU_FOUND')
+    else:
+        report('ROOT_DIFFERENT_REVIEW_REQUIRED')
+    verify()
+    report('HTTPS_MIRKAM_DIRECT_CODE_6')
+    require(read() == first, 'ROOT_CHANGED_NO_WRITE')
+    report('ENTRY_CHECK_COMPLETE_NO_ROUTING_CHANGE')
+
+def probe(h, token, strict=False):
     form = {'ApiCallId':'verify-'+secrets.token_hex(16), 'BridgeToken':token}
     def send():
         return h['https']('POST', h['PATH'], None, form)
@@ -74,6 +87,9 @@ def probe(h, token):
         require(code == 200 and mime.startswith('text/plain') and body.startswith(b'read=t-')
                 and 'תפריט מידע בלבד'.encode() in body and re.search(rb'=ML[a-f0-9]{20},no,6,(?:6,30,No|1,10,No,no,no,,,1,Ok,EMPTY,)$', body),
                 'PROMPT_UNAVAILABLE')
+        if strict:
+            greeting = body.split(b'=',2)[1].decode()
+            require(greeting == 't-שלום, הגעתם למרקם ליין, זהו תפריט מידע בלבד, הקישו עכשיו את שש הספרות של קוד המשתמש, ללא סולמית', 'GREETING_DIFFERS')
     finally:
         form['hangup'] = 'yes'
         code, _, body = send()
@@ -114,20 +130,22 @@ def main(action):
             ids.append(pair)
         require(pair == ids[0], 'SERVICE_CHANGED')
         release['verify_enabled'](pair[0])
-        probe(h, token)
+        probe(h, token, action == '--inspect')
+    if action == '--inspect':
+        return audit_entry(read, b['load_original'](path), payload, verify)
     transact(action, b, path, payload, read, lambda data:t['install_once'](provider,key,data),
              restore, verify, input, protect)
 
 if __name__ == '__main__':
     try:
         require(os.geteuid() == 0 and Path.cwd() == Path('/opt/mirkam-line') and sys.stdin.isatty()
-                and sys.argv[1:] in (['--connect'],['--restore']), 'USE_VPS_TTY')
+                and sys.argv[1:] in (['--connect'],['--restore'],['--inspect']), 'USE_VPS_TTY')
         with open('/run/lock/mirkam-release.lock','a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             main(sys.argv[1])
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc)
-        report(reason if reason in {'CANCELLED','ROOT_CHANGED_NO_WRITE','PROMPT_UNAVAILABLE','CHECK_YEMOT_KEY',
+        report(reason if reason in {'CANCELLED','GREETING_DIFFERS','ROOT_CHANGED_NO_WRITE','PROMPT_UNAVAILABLE','CHECK_YEMOT_KEY',
               'SERVICE_CHANGED','SESSION_CLOSE_FAILED','BACKUP_CHECK','MEMBER_CONFIG','READBACK_FAILED'}
               else 'OPERATION_INCOMPLETE')
         sys.exit(1)
