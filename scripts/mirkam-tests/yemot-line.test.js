@@ -437,6 +437,22 @@ for(const channel of ['email','fax','disabled'])test('edited petition stays conn
   }
   const confirm=await press(channel==='fax'?'2':'1');
   assert.match(confirm,/לאישור ושליחה/);
+  assert.match(await press('9'),/לתיקון פרט/);
+  assert.match(await press('2'),/נושא העתירה/);
+  // Another session updates the draft while the caller is choosing a field.
+  d=s.draft(d.id,u);
+  d=s.edit(d.id,u,'facts',d.revision);
+  d=s.answer(d.id,u,'גרסה מקבילה',d.revision);
+  d=s.confirmAnswer(d.id,u,true,d.revision);
+  let updated=await press('1');
+  assert.equal(s.draft(d.id,u).stage,'review');
+  assert.match(updated,/לתיקון פרט/);
+  let heardUpdated=updated;
+  for(let i=0;i<30&&!updated.includes('העתירה שמורה');i++){
+    updated=await press('1');heardUpdated+=updated;
+  }
+  assert.match(heardUpdated,/גרסה מקבילה/);
+  assert.match(await press(channel==='fax'?'2':'1'),/לאישור ושליחה/);
   assert.equal(sent.length,0);
   await press('1');
   const result=await settle();
@@ -475,8 +491,27 @@ test('member can dictate, correct and finish a petition by phone without hanging
   }
   assert.match(result,/טקסט מתוקן/);
   assert.doesNotMatch(result,/טקסט ישן/);
+  assert.match(await press('2'),/נושא העתירה/);
+  assert.match(await press('0'),/מסמכים תומכים/);
+  assert.match(await press('9'),/טקסט מתוקן/);
+  await press('2');
+  assert.match(await press('1'),/לביטול התיקון/);
+  await dictate('תיקון מבוטל');
+  assert.match(await press('0'),/טקסט מתוקן/);
+  await press('2');await press('1');
+  await dictate('בקשה דחופה חדשה');
+  result=await press('1');
+  assert.match(result,/בקשה דחופה חדשה/);
+  assert.doesNotMatch(result,/תיקון מבוטל/);
+  const draft=f.store.list('draft',f.user.id)[0];
+  assert.equal(draft.answers.subject,'בקשה דחופה חדשה');
+  assert.equal(draft.answers.facts,'טקסט מתוקן');
+  assert.equal(draft.approval,null);
+  assert.match(await press('1'),/לקטע הקודם/);
+  assert.match(await press('4'),/בקשה דחופה חדשה/);
   for(let i=0;i<30&&!result.includes('העתירה שמורה');i++)result=await press('1');
   assert.match(result,/העתירה שמורה/);
+  assert.match(await press('9'),/לתיקון פרט/);
   assert.match(await press('8'),/כותבים עתירה/);
   assert.equal(f.store.list('delivery').length,0);
 });
@@ -496,4 +531,18 @@ test('slow reply is spoken once and a processing key never starts a second recor
   assert.match(answer,/תשובה שהגיעה עכשיו/);
   assert.doesNotMatch(answer,/,record,/);
   assert.match(await press('8'),/כותבים עתירה/);
+});
+
+test('membership reads the daily balance and updated paid status without charging',async t=>{
+  const f=setup(t);
+  process.env.MIRKAM_AI_REQUESTS_PER_DAY='12';
+  f.service.reserveAI(f.user.id);
+  const {press}=await memberFlow(t,f);
+  await press('5');
+  assert.match(await press('2'),/11 מתוך 12/);
+  assert.equal(f.store.list('payment',f.user.id).length,0);
+  f.service.paymentVerified(f.user.id,{currency:'ILS',amountAgorot:4990,id:'fixture'},'fixture');
+  await press('8');await press('5');
+  assert.match(await press('2'),/המינוי פעיל עד/);
+  assert.equal(f.store.list('payment',f.user.id).length,1);
 });
