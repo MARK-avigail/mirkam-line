@@ -65,6 +65,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const call=id=>store.get('call',id);
   const voice=createVoice(service,{
     callPattern:roots,
+    onJob:(sid,id,work)=>{
+      const session=active.get(sid);
+      if(session?.member)session.work={id,work};
+    },
     authorize:(req,data)=>req.internal===active.get(data.CallSid)&&!!req.internal&&!req.internal.closed,
     retain:(uid,id,details)=>{
       const r=audio.get(id);
@@ -81,6 +85,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   });
   function close(s){
     s.closed=true;
+    s.work=null;s.loading=null;
+    s.wake?.();
     active.delete(s.id);
     if(s.record)audio.delete(s.record);
     const c=call(s.id);
@@ -121,21 +127,56 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
        (c?.token&&identity.authenticate(c.token).user.id!==s.uid))fail();
     return user;
   }
+  async function within(s,promise,ms){
+    let timer;
+    try{
+      const result=await Promise.race([promise,new Promise(resolve=>{
+        s.wake=resolve;
+        timer=setTimeout(resolve,Math.max(0,ms));
+      })]);
+      if(s.closed)fail();
+      return result;
+    }finally{clearTimeout(timer);s.wake=null;}
+  }
+  function waiting(s,mode){
+    s.mode=mode;s.field=field();s.n=1;
+    s.out='read=t-רק רגע='+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
+    return s.out;
+  }
   async function advance(s,value){
+    // Count the file download against this callback's waiting budget.
+    const deadline=performance.now()+2200;
     let c=call(s.id);
     const user=requireUser(s,c);
     let data={CallSid:s.id},suffix='';
     // A status poll belongs to the job, never to the next question or an approval.
     if(s.mode==='waiting'&&!['7','8'].includes(value))value=undefined;
-    if(s.mode==='audio'){
+    if(s.mode==='downloading'&&['7','8'].includes(value)){
+      s.loading=null;
+      s.nonce=c.inputNonce;
+      s.mode='keys';
+    }
+    if(s.mode==='audio'||s.mode==='downloading'){
       if(s.member&&!canRecord(s))fail();
       const a=audioConfig();
-      if(!a||a.dir!==s.dir||![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
-      const wav=await getAudio(s.path,a.token);
-      if(!Buffer.isBuffer(wav)||wav.length<44||wav.length>maxWav||
-        wav.toString('ascii',0,4)!=='RIFF'||wav.toString('ascii',8,12)!=='WAVE')fail();
+      if(!a||a.dir!==s.dir)fail();
+      if(s.mode==='audio'){
+        if(![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
+        // Keep a single download across callbacks, even if the carrier is slow.
+        s.loading=getAudio(s.path,a.token).then(wav=>({wav}),()=>({wav:null}));
+      }
+      const result=await within(s,s.loading,deadline-performance.now());
       c=call(s.id);requireUser(s,c);
       if(!c.token||!c.recordNonce||c.recordNonce!==s.nonce)fail();
+      if(!result)return waiting(s,'downloading');
+      s.loading=null;
+      const {wav}=result;
+      if(!Buffer.isBuffer(wav)||wav.length<44||wav.length>maxWav||
+        wav.toString('ascii',0,4)!=='RIFF'||wav.toString('ascii',8,12)!=='WAVE'){
+        if(!s.member||!c.inputNonce)fail();
+        s.nonce=c.inputNonce;
+        return ask(s,'ההקלטה לא התקבלה, להקלטה חדשה הקישו אחת, לתפריט שמונה','record-choice');
+      }
       s.record='ym:'+s.id+':'+s.nonce;
       audio.set(s.record,{uid:s.uid,callId:s.id,wav});
       suffix='?record='+s.nonce;
@@ -196,6 +237,14 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       await voice(req,{writeHead:n=>{status=n;},end:body=>{xml=body;}});
       if(status!==200||!xml||s.closed)fail();
       c=call(s.id);
+      // A completed job wakes this same request. Keep a short fallback for slow providers.
+      if(c.phase==='processing'&&s.work?.id===c.jobId&&xml.includes('<Gather')){
+        const ms=deadline-performance.now();
+        if(ms>0){
+          await within(s,s.work.work,ms);
+          c=call(s.id);
+        }
+      }
       // A fast job may finish between rendering the waiting Gather and fetching the call.
       // Discard only that stale response, never replay its originating input.
       if(s.member&&interactive&&c.phase!=='processing'&&xml.includes('<Gather')&&
@@ -228,9 +277,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
             ', ההקלטה כבויה בבדיקה, לחזרה 8 או לסיום 7'),ready?'record-choice':'no-audio');
         }
         if(s.member&&c.phase==='processing'){
-          s.mode='waiting';s.field=field();s.n=1;
-          s.out='read=t-רק רגע, הבקשה בטיפול='+s.field+',no,1,1,2,No,no,no,,,1,Ok,WAIT,';
-          return s.out;
+          return waiting(s,'waiting');
         }
         if(s.member&&c.phase==='delivery-channel'){
           const actions=[];
