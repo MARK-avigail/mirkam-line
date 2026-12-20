@@ -584,3 +584,34 @@ test('real provider adapters preserve 401 without leaking details or losing conc
   await assert.rejects(s.withAIUsage(u,async()=>{throw Error('timeout');}),/timeout/);
   assert.equal(s.remainingAI(u).remaining,initial-2);
 });
+
+test('audio pilot opens only new chat for the signed-in test account',async t=>{
+  const f=setup(t);
+  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  const {press}=await memberFlow(t,f,true);
+  await press('1');
+  assert.match(await press('1'),/עדיין לא זמינה/);
+  await press('8');await press('3');
+  assert.match(await press('1'),/להקלטה/);
+  assert.match(await press('1'),/,record,\/98,/);
+});
+
+test('a different authenticated user cannot open the audio pilot by pressing hidden keys',async t=>{
+  const f=setup(t);
+  enableMemberMenu();
+  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code==='123456'?'654321':'123456';
+  process.env.YEMOT_LINE_AUDIO_DIR='/98';
+  process.env.YEMOT_LINE_AUDIO_TOKEN='test-'+'z'.repeat(32);
+  f.service.providers.transcribe=async()=>{throw Error('unexpected');};
+  const line=createYemotLine(f.service,{workflows:true});
+  const form=new URLSearchParams();
+  const call=()=>line.handle('pilot-control',form,true);
+  let response=await call();
+  for(const entry of [f.user.code,f.pin,'3','1']){
+    form.set(field(response),entry);
+    response=await call();
+    assert.doesNotMatch(response,/מוקלטים|,record,|hangup/);
+  }
+  assert.match(response,/עדיין לא זמינה/);
+  assert.equal(f.store.list('conversation').length,0);
+});
