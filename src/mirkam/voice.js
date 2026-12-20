@@ -194,6 +194,9 @@ export function createVoice(service,transport={}){
         }else if(c.phase==='branch'){
           const b=BRANCHES.find(b=>b.digit===c.branch);
           if(!digit)out=gather(b.children.map(s=>`${s.title}, הקישו ${s.digit}`).join('. '));
+          else if(b.digit==='1'&&['1','2'].includes(digit)&&service.membership(uid).status==='expired'){
+            out=gather('המינוי אינו פעיל כרגע. לחידוש פנו למשרד החברה. לחזרה לתפריט הראשי הקישו שמונה.');
+          }
           else if(b.digit==='1'&&['1','2'].includes(digit)){const d=service.createDraft(uid,digit==='1');c=save({...c,draftId:d.id,phase:'draft',courtPage:0,reviewIndex:0,reviewHash:null});out=redirect();}
           else if(b.digit==='2'&&digit==='1'){c=save({...c,phase:'draft-list',listPage:0});out=redirect();}
           else if(b.digit==='2'&&['2','3'].includes(digit)){const items=store.list(digit==='2'?'version':'delivery',uid);out=say(items.length?items.slice(0,8).map((v,i)=>`${i+1}. ${digit==='2'?'גרסת מסמך':deliveryStatus(v.status)}. ${new Date(v.createdAt).toLocaleDateString('he-IL')}`).join('. '):'אין פריטים שמורים.')+gather('לחזרה לתפריט הראשי הקישו 8.');}
@@ -269,7 +272,7 @@ export function createVoice(service,transport={}){
             }else if(digit==='4'&&index>0&&c.presentedReview===index){
               c=save({...c,reviewIndex:index-1,presentedReview:null});out=redirect();
             }else if(digit==='1'&&c.presentedReview===index){c=save({...c,reviewIndex:index+1,presentedReview:null});if(index===parts.length-1){c=save({...c,phase:'delivery-channel',reviewCompleted:true});}out=redirect();}
-            else{c=save({...c,presentedReview:index});out=gather(parts[index]+(index===parts.length-1?' הסתיימה ההקראה. לאישור החבילה ובחירת ערוץ הקישו 1.':' להמשך הקישו 1.')+' לתיקון פרט הקישו 2, לשמיעה חוזרת 3.'+(index?' לקטע הקודם 4.':''));}
+            else{c=save({...c,presentedReview:index});out=gather(parts[index]+(index===parts.length-1?(transport.draftOnly?' לסיום ההקראה הקישו אחת.':' הסתיימה ההקראה. לאישור החבילה ובחירת ערוץ הקישו 1.'):' להמשך הקישו 1.')+' לתיקון פרט הקישו 2, לשמיעה חוזרת 3.'+(index?' לקטע הקודם 4.':''));}
           }else out=say('המסמך שמור. מצב המשלוח ייבדק במשרד.')+gather('לחזרה הקישו 8.');
         }else if(c.phase==='draft-clarify'){
           if(data.RecordingUrl){const d=service.draft(c.draftId,uid);c=job(c,'clarify',async()=>{retain(uid,data.RecordingSid||data.RecordingUrl);const text=await service.withAIUsage(uid,()=>transcribe(data.RecordingUrl));validate();await service.clarify(d.id,uid,text,d.revision,validate);return {phase:'draft'};});out=redirect();}
