@@ -546,3 +546,41 @@ test('membership reads the daily balance and updated paid status without chargin
   assert.match(await press('2'),/המינוי פעיל עד/);
   assert.equal(f.store.list('payment',f.user.id).length,1);
 });
+
+test('rejected transcription returns to the menu and restores only its reservation',async t=>{
+  const f=setup(t),u=f.user.id;
+  const {press,settle}=await memberFlow(t,f);
+  f.service.reserveAI(u);
+  const balance=f.service.remainingAI(u);
+  f.service.providers.transcribe=async()=>{throw Object.assign(Error('private'),{providerStatus:401});};
+  await press('3');await press('1');
+  const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  await press('ivr2:/98/'+file+'.wav');
+  const response=await settle();
+  assert.match(response,/שירות העוזר אינו זמין/);
+  assert.match(response,/כותבים עתירה/);
+  assert.doesNotMatch(response,/private|401/);
+  assert.deepEqual(f.service.remainingAI(u),balance);
+});
+
+test('real provider adapters preserve 401 without leaking details or losing concurrent usage',async t=>{
+  const f=setup(t),s=f.service,u=f.user.id;
+  const {liveProviders}=await import('../../src/mirkam/providers.js');
+  process.env.OPENAI_API_KEY='sk-test-fixture';
+  const original=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;});
+  globalThis.fetch=async()=>new Response('private',{status:401});
+  const adapter=liveProviders();
+  s.providers.chat=adapter.chat;
+  const c=s.newConversation(u,'בדיקה');
+  const initial=s.remainingAI(u).remaining;
+  const calls=[s.chat(c.id,u,'בדיקה',c.revision),s.withAIUsage(u,()=>adapter.transcribe(Buffer.alloc(50),'audio/wav'))];
+  s.reserveAI(u);
+  for(const result of await Promise.allSettled(calls)){
+    assert.equal(result.reason.providerStatus,401);
+    assert.doesNotMatch(result.reason.message,/private/);
+  }
+  assert.equal(s.remainingAI(u).remaining,initial-1);
+  await assert.rejects(s.withAIUsage(u,async()=>{throw Error('timeout');}),/timeout/);
+  assert.equal(s.remainingAI(u).remaining,initial-2);
+});
