@@ -46,7 +46,7 @@ export function liveProviders(){
     validateDelivery:({channel,target,attachments})=>{if(channel==='fax')fax.validate(target,attachments);else if(channel!=='email')throw Error('יש לשלוח בכל ערוץ בנפרד.');},
     faxStatus:id=>fax.status(id),
     coach:async context=>ai([{role:'system',content:RULES+' התמקד בשאלה topic בלבד. החזר JSON עם text (תגובה/הסבר/הבהרה קצרה) ו־draft (נוסח ערוך של currentAnswer בלבד, או מחרוזת ריקה). הצעה חייבת אישור. אל תוסיף עובדות בניסוח.'},{role:'user',content:JSON.stringify(context)}],true),
-    chat:async (messages,options={})=>ai([{role:'system',content:RULES+' בשיחה חופשית אפשר לעזור בכל נושא, לא רק בנושאים משפטיים. התאם את התשובה לבקשה ולהקשר.'+(options.channel==='telephone'?' זו שיחת טלפון. השב בדרך כלל בשניים עד ארבעה משפטים קצרים וטבעיים, ללא כותרות, סימוני Markdown או רשימות ארוכות. אם צריך, שאל שאלה אחת והצע להרחיב בהמשך. שמור על חום ועניין.':'')},...messages.map(m=>({role:m.role,content:m.text}))],false,options),
+    chat:async (messages,options={})=>ai([{role:'system',content:RULES+' בשיחה חופשית אפשר לעזור בכל נושא, לא רק בנושאים משפטיים. התאם את התשובה לבקשה ולהקשר.'+(options.channel==='telephone'?' זו שיחת טלפון. פתח בתשובה ישירה במשפט קצר וטבעי, בלי לחזור על השאלה ובלי פתיח. לרוב די במשפט או שניים. הוסף פרטים כשמבקשים או כשהדיוק מחייב זאת, ללא כותרות, סימוני Markdown או רשימות ארוכות. אם צריך, שאל שאלה אחת והצע להרחיב בהמשך. שמור על חום ועניין.':'')},...messages.map(m=>({role:m.role,content:m.text}))],false,options),
     transcribe:transcribeAudio,
     speak:async (text,options={})=>{
       if(!process.env.OPENAI_API_KEY)throw Error('שירות הקול לא הוגדר.');
