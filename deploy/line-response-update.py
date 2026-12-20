@@ -1,15 +1,16 @@
-"""Update two files of the already enabled single-account pilot. Preserve routing and environment."""
-import fcntl,os,re,subprocess,sys
+"""Update two files of the already enabled single-account pilot. Optional family mail only. Preserve routing."""
+import tempfile,stat,fcntl,os,re,subprocess,sys
 from pathlib import Path
-INSTALLER='8a7367bfa7b17ef05309af666d69f8ba604003c7'
-REV='92b9371ce88547a456528f7227a15f4657afdc1f'
-BEFORE={'src/mirkam/voice.js':'226eeac5bec5007b36b377e32bc8178f81ffd46b',
-        'src/mirkam/yemot-line.js':'780834a4b05327f2e97f2125c1ea2012a09396b4'}
+INSTALLER='cf0f2116fcbc78ba23cb84060e5915029247f521'
+REV='1f85ea5e3e709b6ce653eb3ded82813d1d9cda8d'
+BEFORE={'src/mirkam/voice.js':'9ecb4cad1426e3fa2953dc383e445058bde19e71',
+        'src/mirkam/yemot-line.js':'c721dd511688104d3b855cba45b00198e9ee3e8c'}
 
 COURT="""import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {Store} from './src/mirkam/store.js';
 import {Mirkam} from './src/mirkam/service.js';
+import {liveProviders} from './src/mirkam/providers.js';
 const store=Object.create(Store.prototype);
 store.key=process.env.DATA_ENCRYPTION_KEY?Buffer.from(process.env.DATA_ENCRYPTION_KEY,'base64'):readFileSync('/data/encryption.key');
 store.db=new DatabaseSync('/data/mirkam.sqlite',{readOnly:true});
@@ -17,7 +18,10 @@ try{
  const users=store.list('user').filter(u=>u.code===process.env.YEMOT_AUDIO_PILOT_CODE&&u.active&&!u.oversight);
  if(users.length!==1)throw Error();
  const service=new Mirkam(store);
- service.requireService(users[0].id);
+ const providers=liveProviders();
+ const email=providers.supports('email')&&typeof providers.familyMail==='function'&&await import('nodemailer').then(()=>true,()=>false);
+ console.log(service.membership(users[0].id).status==='expired'?'MEMBERSHIP_INACTIVE':'MEMBERSHIP_OK',
+   service.contacts(users[0].id).length?'CONTACTS_OK':'NO_CONTACTS',email?'SMTP_CONFIGURED':'SMTP_MISSING');
  console.log(service.destinations().some(t=>t.prisons.includes(users[0].prison))?'MATCH':'MISSING');
 }finally{store.close();}
 """
@@ -34,24 +38,48 @@ def update(m):
     m['verify_enabled'](old)
     try:status=m['docker']('exec','-w','/app',old,'node','--input-type=module','-e',COURT).strip()
     except Exception:status=None
-    print({b'MATCH':'COURT_MATCH',b'MISSING':'COURT_MISSING'}.get(status,'COURT_UNCONFIRMED'),flush=True)
+    check(status and re.fullmatch(rb'MEMBERSHIP_(OK|INACTIVE) (CONTACTS_OK|NO_CONTACTS) SMTP_(CONFIGURED|MISSING)\s+(MATCH|MISSING)',status),'PILOT_CHECK_INCOMPLETE')
+    flags,court=status.decode().splitlines()
+    print(flags,'COURT_'+court,flush=True)
+    smtp='SMTP_CONFIGURED' in flags
+    flag='YEMOT_PILOT_FAMILY_MAIL'
     base=app['Image']
     get=m['git']
     target={f:get('show',REV+':'+f) for f in BEFORE}
     current={f:m['isolated'](base,'cat /app/'+f) for f in BEFORE}
-    if current==target:
-        print('PETITION_PILOT_ALREADY_INSTALLED')
+    if flag in env:
+        check(current==target and env[flag]=='yes','MAIL_CONFIG_REVIEW')
+        print('MAIL_PILOT_ALREADY_ENABLED')
         return
-    check(all(current[f]==get('cat-file','blob',sha) for f,sha in BEFORE.items()),'PILOT_VERSION_REVIEW')
     tests={f:get('show',REV+':'+f) for f in m['TESTS']}
-    image=m['build'](base,target,tests)
-    print('ISOLATED_DRAFT_TESTS_OK')
-    if input('Only after calls end. Brief app restart. Type DRAFT: ')!='DRAFT':
+    if current==target:
+        image=base
+        m['verify'](base,target,tests)
+    else:
+        check(all(current[f]==get('cat-file','blob',sha) for f,sha in BEFORE.items()),'PILOT_VERSION_REVIEW')
+        image=m['build'](base,target,tests)
+    print('ISOLATED_MAIL_TESTS_OK')
+    action=input('Only after calls end. Brief restart. DRAFT for drafts only'+(' or MAIL to allow real family mail after caller confirmation' if smtp else '')+': ')
+    if action not in ('DRAFT','MAIL') or (action=='MAIL' and not smtp) or (action=='DRAFT' and current==target):
         print('NO_SERVICE_CHANGE')
         return
-    check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax,'LAYOUT_DRIFT')
-    m['install'](old,image,fax,enable=True,upgrade=True)
-    print('PETITION_PILOT_INSTALLED_ROUTING_UNCHANGED')
+    check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
+    if action=='DRAFT':
+        m['install'](old,image,fax,enable=True,upgrade=True)
+    else:
+        runtime=m['PRIVATE']/'runtime.env'
+        st=runtime.lstat()
+        check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077,'PRIVATE_FILE_REQUIRED')
+        raw=runtime.read_bytes()
+        check(not any(line.strip().startswith(flag.encode()) for line in raw.splitlines()),'MAIL_CONFIG_REVIEW')
+        with tempfile.TemporaryDirectory(dir=m['PRIVATE']) as tmp:
+            staged=Path(tmp)/'runtime.env'
+            with os.fdopen(os.open(staged,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') as f:
+                f.write(raw+(b'' if raw.endswith(b'\n') else b'\n')+b'YEMOT_PILOT_FAMILY_MAIL=yes\n')
+                f.flush()
+                os.fsync(f.fileno())
+            m['install'](old,image,fax,enable=True,upgrade=True,rotation=(staged,{flag:'yes'}))
+    print(action+'_PILOT_INSTALLED_ROUTING_UNCHANGED')
 
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
