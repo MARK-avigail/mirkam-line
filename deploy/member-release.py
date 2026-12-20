@@ -284,13 +284,20 @@ def install(old,image,fax,enable=False,upgrade=False,rotation=None):
 
 PILOT_FIELDS={'YEMOT_MEMBER_WORKFLOWS','YEMOT_LINE_AUDIO_TOKEN','YEMOT_LINE_AUDIO_DIR','YEMOT_AUDIO_PILOT_CODE'}
 
+PILOT_ALL=PILOT_FIELDS|{'YEMOT_PILOT_FAMILY_MAIL'}
+
 def pilot_env(env,settings):
     existing={k:v for k,v in (line.split('=',1) for line in env)}
     check(not existing.get('YEMOT_MEMBER_DELIVERY'),'DELIVERY_CONFLICT')
     if not settings:
         check(PILOT_FIELDS<=existing.keys() and existing['YEMOT_LINE_AUDIO_DIR']=='/98','NO_PILOT')
-        return [row for row in env if row.split('=',1)[0] not in PILOT_FIELDS]
-    check(not PILOT_FIELDS.intersection(existing) and settings.keys()==PILOT_FIELDS,'PILOT_CONFLICT')
+        return [row for row in env if row.split('=',1)[0] not in PILOT_ALL]
+    if settings=={'YEMOT_PILOT_FAMILY_MAIL':'yes'}:
+        check('YEMOT_PILOT_FAMILY_MAIL' not in existing and existing.get('YEMOT_MEMBER_WORKFLOWS')=='yes'
+              and existing.get('YEMOT_LINE_AUDIO_DIR')=='/98' and existing.get('YEMOT_LINE_AUDIO_TOKEN')
+              and re.fullmatch('[0-9]{6}',existing.get('YEMOT_AUDIO_PILOT_CODE','')),'PILOT_REQUIRED')
+        return env+['YEMOT_PILOT_FAMILY_MAIL=yes']
+    check(not PILOT_ALL.intersection(existing) and settings.keys()==PILOT_FIELDS,'PILOT_CONFLICT')
     token=settings['YEMOT_LINE_AUDIO_TOKEN']
     check(settings['YEMOT_LINE_AUDIO_DIR']=='/98' and settings['YEMOT_MEMBER_WORKFLOWS']=='yes'
           and re.fullmatch('[0-9]{6}',settings['YEMOT_AUDIO_PILOT_CODE']),'PILOT_SETTINGS_INVALID')
@@ -367,7 +374,7 @@ def audio_pilot(old,fax,disable):
         check(result=='HTTP_200 ROOT_READ_OK','PILOT_DOWNLOAD_UNCONFIRMED_NO_CHANGE')
     pilot_env(env,settings)
     if disable:
-        updated=b''.join(line for line in raw.splitlines(True) if line.partition(b'=')[0].decode() not in PILOT_FIELDS)
+        updated=b''.join(line for line in raw.splitlines(True) if line.partition(b'=')[0].decode() not in PILOT_ALL)
     else:
         updated=raw+(b'' if raw.endswith(b'\n') else b'\n')+''.join(k+'='+v+'\n' for k,v in settings.items()).encode()
     confirm='OFF' if disable else 'PILOT'
