@@ -269,7 +269,7 @@ export function createMirkamServer(service){
       if(route==='/api/announcements'&&method==='GET')return send({ok:true,items:service.store.list('announcement','all').filter(a=>a.active)});
       if(route==='/api/membership'&&method==='GET')return send({ok:true,membership:service.membership(id)});
       if(route==='/api/checkout'&&method==='POST')return send({ok:true,result:await service.paymentIntent(id)});
-      if(route==='/api/transcribe'&&method==='POST'){if(!service.providers.transcribe)throw Error('תמלול לא הוגדר.');if(typeof data.audio!=='string'||data.audio.length>7*1024*1024)throw Error('הקלטה גדולה מדי.');if(data.draftId)service.draft(data.draftId,id);service.reserveAI(id);const bytes=Buffer.from(data.audio,'base64');if(data.draftId)service.recordAudio(id,{providerId:'local',data:data.audio,mime:data.mime});return send({ok:true,text:await service.providers.transcribe(bytes,data.mime)});}
+      if(route==='/api/transcribe'&&method==='POST'){if(!service.providers.transcribe)throw Error('תמלול לא הוגדר.');if(typeof data.audio!=='string'||data.audio.length>7*1024*1024)throw Error('הקלטה גדולה מדי.');if(data.draftId)service.draft(data.draftId,id);return send({ok:true,text:await service.withAIUsage(id,()=>{const bytes=Buffer.from(data.audio,'base64');if(data.draftId)service.recordAudio(id,{providerId:'local',data:data.audio,mime:data.mime});return service.providers.transcribe(bytes,data.mime);})});}
       return send({ok:false,error:'לא נמצא.'},404);
     }catch(e){if(!res.headersSent)send({ok:false,error:e.message},e.status||400);else res.end();}
   });
