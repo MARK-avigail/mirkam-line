@@ -60,20 +60,22 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
   const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true);
   const send=interactive&&delivery===true&&pilot===undefined;
+  // A separate owner opt-in for family mail never enables petition delivery.
+  const mailReady=()=> (send||(interactive&&pilot!==undefined&&process.env.YEMOT_PILOT_FAMILY_MAIL==='yes'))&&
+    typeof service.providers.familyMail==='function'&&service.providers.supports?.('email')===true;
   const available=(s,branch,digit)=>readOnly(branch,digit)||(canRecord(s)&&(
-    (branch==='1'&&['1','2'].includes(digit))||(branch==='2'&&digit==='1')||
-    (pilot!==undefined?(branch==='3'&&digit==='1'):
-    (branch==='3'&&['1','2'].includes(digit))||(branch==='5'&&digit==='3')||
-    (branch==='4'&&digit==='1'&&send&&service.providers.supports?.('email')))));
+    (['1','3'].includes(branch)&&['1','2'].includes(digit))||
+    (['2','4'].includes(branch)&&digit==='1')||(branch==='5'&&digit==='3')));
   const phases=new Set(['main','branch','family-inbox']);
   if(interactive)for(const phase of ['draft-list','draft','draft-edit','draft-clarify','delivery-channel','conversation-list',
-    'chat','ticket','processing','job-error'])phases.add(phase);
-  if(send)for(const phase of ['delivery-confirm','contact-list','family-compose','family-review'])phases.add(phase);
+    'chat','ticket','ticket-review','processing','job-error','contact-list','family-compose','family-review'])phases.add(phase);
+  if(send)phases.add('delivery-confirm');
   const {store,identity}=service, active=new Map(), audio=new Map();
   const call=id=>store.get('call',id);
   const voice=createVoice(service,{
     callPattern:roots,
     draftOnly:!send,
+    familyDelivery:mailReady,
     onJob:(sid,id,work)=>{
       const session=active.get(sid);
       if(session?.member)session.work={id,work};
@@ -102,7 +104,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     if(!c)return;
     if(c.token)identity.logout(c.token);
     store.put('call',{...c,phase:'ended',token:null,code:null,jobId:null,
-      inputNonce:null,recordNonce:null,speech:null,endedAt:now()});
+      inputNonce:null,recordNonce:null,ticketText:null,speech:null,endedAt:now()});
   }
   const purge=()=>{for(const s of active.values())if(s.until<=now())close(s);};
   function ask(s,text,mode,n=1){
@@ -238,7 +240,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(!send||!service.providers.supports?.(channel))
           return ask(s,'הערוץ אינו זמין, המסמך שמור, לחזרה הקישו שמונה','keys');
       }
-      if(!(s.member&&send)&&['delivery-channel','delivery-confirm','family-review'].includes(c.phase)&&!['7','8','9','*'].includes(value))
+      const blockDelivery=(!s.member||!send)&&['delivery-channel','delivery-confirm'].includes(c.phase);
+      if((blockDelivery||(!s.member&&c.phase==='family-review'))&&!['7','8','9','*'].includes(value))
         return ask(s,'השליחה אינה זמינה כרגע, לחזרה הקישו 8 או לסיום 7','keys');
       suffix='?input='+c.inputNonce;
       data.Digits=value;
@@ -322,7 +325,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         }
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
-          const choices=menuChoices(branch.children.filter(item=>available(s,c.branch,item.digit)));
+          const choices=menuChoices(branch.children.filter(item=>available(s,c.branch,item.digit)).map(item=>
+            c.branch==='4'&&item.digit==='1'?{...item,title:'לכתיבת מייל למשפחה'}:item));
           if(!choices.length)choices.push('האפשרות עדיין לא זמינה בקו');
           return ask(s,[...choices,'לחזרה לתפריט, הקישו שמונה','לסיום, הקישו שבע'],'keys',n);
         }
