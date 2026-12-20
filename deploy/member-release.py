@@ -243,8 +243,8 @@ def main():
             tests[TESTS[-1]]=git('cat-file','blob','885df728d7b47b1878631820174cd50b2c5e62fe')
             if family:
                 source[FILES[-1]]=target
-                target=git('cat-file','blob','270098c854e41e4f3ec50d3e09967210e2d4a230')
-                tests[TESTS[-1]]=git('cat-file','blob','5c847f3037c8c359da2fc5dc70fa6c409cf49d7e')
+                target=git('cat-file','blob','4b4d5c8da3c5b2484627a87003d1ca05292ca68c')
+                tests[TESTS[-1]]=git('cat-file','blob','e9f4a0aa27f146f00a9210865582f8659833cc6d')
             current=isolated(base,'cat /app/'+FILES[-1])
             if current==target:
                 print('FAMILY_UPDATE_ALREADY_INSTALLED' if family else 'INPUT_UPDATE_ALREADY_INSTALLED')
