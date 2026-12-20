@@ -317,7 +317,9 @@ def audio_pilot(old,fax,disable):
         load=helper['load']
         system=helper['SYSTEM']
         admin=load(helper['PROBE'])['saved'](PRIVATE,system)
-        query=load(helper['READ'])['query']
+        provider=load(helper['READ'])
+        query=provider['query']
+        probe=load('838e87ea792f8aa0d36716933348264fa34298ea')['probe']
         def vacant():
             check(query('GetSession',admin).get('username')==system,'SYSTEM_MISMATCH')
             check(helper['available'](query('GetIVR2Dir',admin,'/'))=='98','PATH_98_REVIEW')
@@ -340,6 +342,9 @@ def audio_pilot(old,fax,disable):
         try:match=query('GetSession',token).get('username')==system
         except Exception:match=False
         check(match,'PILOT_SESSION_UNVERIFIED')
+        result=probe(provider,token,True)
+        print('PILOT_DOWNLOAD',result,flush=True)
+        check(result=='HTTP_200 ROOT_READ_OK','PILOT_DOWNLOAD_UNCONFIRMED_NO_CHANGE')
     pilot_env(env,settings)
     if disable:
         updated=b''.join(line for line in raw.splitlines(True) if line.partition(b'=')[0].decode() not in PILOT_FIELDS)
