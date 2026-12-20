@@ -78,4 +78,23 @@ class Direct(module('test_member_relay')['Relay']):
             finally:
                 conn.close()
         for _ in range(3):
-            p['probe']({'https':send,'PATH':'/api/yemot/line'},'a'*64)
+            p['probe']({'https':send,'PATH':'/api/yemot/line'},'a'*64,True)
+
+class EntryAudit(unittest.TestCase):
+    def test_classifies_without_writing(self):
+        from unittest.mock import patch
+        audit = p['audit_entry']
+        for root,expected in [(live,'ROOT_DIRECT_API_MATCH'),(raw,'ROOT_ORIGINAL_MENU_FOUND'),
+                              (b'unexpected','ROOT_DIFFERENT_REVIEW_REQUIRED')]:
+            report = Mock()
+            with patch.dict(audit.__globals__,report=report):
+                audit(lambda:root,raw,live,lambda:None)
+            self.assertEqual(report.call_args_list[0].args,(expected,))
+        with self.assertRaisesRegex(ValueError,'ROOT_CHANGED_NO_WRITE'):
+            audit(Mock(side_effect=[live,raw]),raw,live,lambda:None)
+    def test_prepend_gate_fails(self):
+        text='read=t-לכניסה הקישו 1.t-תפריט מידע בלבד=ML'+'a'*20+',no,6,1,10,No,no,no,,,1,Ok,EMPTY,'
+        send=Mock(side_effect=[(200,'text/plain',text.encode()),(200,'text/plain',b'')])
+        with self.assertRaisesRegex(ValueError,'GREETING_DIFFERS'):
+            p['probe']({'https':send,'PATH':'/'},'dummy',True)
+        self.assertEqual(send.call_count,2)
