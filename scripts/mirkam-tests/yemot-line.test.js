@@ -526,7 +526,9 @@ test('slow reply opens only one fresh turn after processing',async t=>{
   f.service.providers.chat=()=>reply;
   await press('3');await press('1');
   const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
-  assert.match(await press('ivr2:/98/'+file+'.wav'),/Ok,WAIT/);
+  const wait=await press('ivr2:/98/'+file+'.wav');
+  assert.match(wait,/^read=noop-w=.*Ok,WAIT/);
+  assert.doesNotMatch(wait,/רק רגע|t-/);
   done('תשובה שהגיעה עכשיו');
   await new Promise(resolve=>setImmediate(resolve));
   const answer=await press('1');
@@ -657,7 +659,8 @@ for(const mode of ['late','cancel','failed'])test('recording download '+mode+' i
     assert.doesNotMatch(out,/private/);
     assert.match(await press('8'),/כותבים עתירה/);
   }else{
-    assert.match(out,/Ok,WAIT/);
+    assert.match(out,/^read=noop-w=.*Ok,WAIT/);
+    assert.doesNotMatch(out,/רק רגע/);
     if(mode==='cancel')assert.match(await press('8'),/כותבים עתירה/);
     const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);complete(wav);
     if(mode==='late')assert.match(await press('WAIT'),/תשובה אחת/);
@@ -840,4 +843,21 @@ test('member chat automatically records the next turn, preserves context and exi
   const resume=await press('1');
   assert.match(resume,/להקלטה הקישו אחת/);
   assert.doesNotMatch(resume,/,record,/);
+});
+test('a 2.3 second chat answer skips the former wait and reports only numeric timings',async t=>{
+  const f=setup(t),{press}=await memberFlow(t,f);
+  const timings=[];
+  const original=console.info;
+  console.info=(label,json)=>{if(label==='LINE_CHAT_MS')timings.push(JSON.parse(json));};
+  t.after(()=>{console.info=original;});
+  f.service.providers.chat=()=>new Promise(resolve=>setTimeout(()=>resolve('דיבור טבעי'),2300));
+  await press('3');await press('1');
+  const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  const reply=await press('ivr2:/98/'+file+'.wav');
+  assert.match(reply,/דיבור טבעי.*record,/);
+  assert.doesNotMatch(reply,/רק רגע|WAIT/);
+  assert.equal(timings.length,1);
+  assert.deepEqual(Object.keys(timings[0]),['download','transcription','answerAndSave','total']);
+  assert.ok(Object.values(timings[0]).every(n=>Number.isInteger(n)&&n>=0));
+  assert.ok(timings[0].total>=2250);
 });
