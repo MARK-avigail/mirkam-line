@@ -688,3 +688,16 @@ test('a system exception is never spoken to the caller',async t=>{
   assert.doesNotMatch(result,/INTERNAL|DEBUG|PRIVATE/);
   assert.match(result,/לא הצלחנו להשלים/);
 });
+
+test('expired trial explains why 3 then 1 cannot open chat and allows return',async t=>{
+  const f=setup(t);
+  const {press}=await memberFlow(t,f);
+  const u=f.store.get('user',f.user.id);
+  f.store.put('user',{...u,trialUntil:Date.now()-1000});
+  await press('3');
+  const reply=await press('1');
+  assert.match(reply,/המינוי אינו פעיל/);
+  assert.doesNotMatch(reply,/record,|לא הצלחנו להשלים/);
+  assert.equal(f.store.list('conversation').length,0);
+  assert.match(await press('8'),/מדברים עם ליין/);
+});
