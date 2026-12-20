@@ -10,7 +10,7 @@ class Quiet(unittest.TestCase):
            verify_enabled=Mock(),docker=Mock(return_value=b''),git=lambda op,arg:arg.split(':')[0],
            isolated=Mock(return_value=q['TALK']),build=Mock(return_value='image'),install=Mock())
     def run_action(self,key):
-        with patch('builtins.input',return_value=key):q['update'](self.h)
+        with patch('select.select',return_value=([1],[],[])),patch('sys.stdin.readline',return_value=key):q['update'](self.h)
     def test_upgrade(self):
         self.env.append('YEMOT_PILOT_FAMILY_MAIL=yes')
         self.run_action('QUIET')
@@ -52,3 +52,28 @@ class Quiet(unittest.TestCase):
         with self.assertRaises(TimeoutError):self.run_action('QUIET')
         self.assertEqual(q['update'].__globals__['stage'],'MEMBER_AUTH')
         self.h['install'].assert_not_called()
+
+class Lock(unittest.TestCase):
+    def test_busy_keeps_other_owner(self):
+        import tempfile,fcntl
+        with tempfile.NamedTemporaryFile() as first,open(first.name,'a') as second:
+            fcntl.flock(first,fcntl.LOCK_EX)
+            with self.assertRaisesRegex(RuntimeError,'LOCK_STILL_BUSY_NO_CHANGE'):
+                q['acquire'](second,RuntimeError,0.02)
+            with self.assertRaises(BlockingIOError):fcntl.flock(second,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    def test_wait_then_acquire(self):
+        import tempfile,fcntl,threading
+        with tempfile.NamedTemporaryFile() as first,open(first.name,'a') as second:
+            fcntl.flock(first,fcntl.LOCK_EX)
+            task=threading.Timer(.04,lambda:fcntl.flock(first,fcntl.LOCK_UN))
+            task.start()
+            try:q['acquire'](second,RuntimeError,.25)
+            finally:task.join()
+            with self.assertRaises(BlockingIOError):fcntl.flock(first,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    def test_unanswered_confirmation(self):
+        with patch('select.select',return_value=([],[],[])):
+            self.assertEqual(q['confirm']('QUIET'),'')
+    def test_confirmation(self):
+        import io
+        with patch('select.select',return_value=([1],[],[])),patch('sys.stdin',io.StringIO('QUIET\n')):
+            self.assertEqual(q['confirm']('QUIET'),'QUIET')
