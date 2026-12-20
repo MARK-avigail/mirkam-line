@@ -207,9 +207,13 @@ def install(old,image,fax,enable=False,upgrade=False,rotation=None):
     expected=config['Env'][:]
     if rotation:
         staged,key=rotation
-        check(upgrade and enable and meta['Image']==image,'ROTATION_CONTEXT')
-        check(sum(row.startswith('OPENAI_API_KEY=') for row in expected)==1,'KEY_SETTING_REVIEW')
-        expected=['OPENAI_API_KEY='+key if row.startswith('OPENAI_API_KEY=') else row for row in expected]
+        if isinstance(key,dict):
+            expected=pilot_env(expected,key)
+            check(upgrade and enable,'PILOT_CONTEXT')
+        else:
+            check(upgrade and enable and meta['Image']==image,'ROTATION_CONTEXT')
+            check(sum(row.startswith('OPENAI_API_KEY=') for row in expected)==1,'KEY_SETTING_REVIEW')
+            expected=['OPENAI_API_KEY='+key if row.startswith('OPENAI_API_KEY=') else row for row in expected]
         restore=staged.with_name('original.env')
         os.link(runtime,restore)
     args=['--env-file',str(staged if rotation else runtime)]
@@ -278,14 +282,94 @@ def install(old,image,fax,enable=False,upgrade=False,rotation=None):
     print('MEMBER_MENU_ENABLED_APP_FAX_HEALTHY_NO_ROUTING' if enable else
           'ADAPTER_INSTALLED_DISABLED_APP_FAX_HEALTHY_NO_ROUTING',previous)
 
+PILOT_FIELDS={'YEMOT_MEMBER_WORKFLOWS','YEMOT_LINE_AUDIO_TOKEN','YEMOT_LINE_AUDIO_DIR','YEMOT_AUDIO_PILOT_CODE'}
+
+def pilot_env(env,settings):
+    existing={k:v for k,v in (line.split('=',1) for line in env)}
+    check(not existing.get('YEMOT_MEMBER_DELIVERY'),'DELIVERY_CONFLICT')
+    if not settings:
+        check(PILOT_FIELDS<=existing.keys() and existing['YEMOT_LINE_AUDIO_DIR']=='/98','NO_PILOT')
+        return [row for row in env if row.split('=',1)[0] not in PILOT_FIELDS]
+    check(not PILOT_FIELDS.intersection(existing) and settings.keys()==PILOT_FIELDS,'PILOT_CONFLICT')
+    token=settings['YEMOT_LINE_AUDIO_TOKEN']
+    check(settings['YEMOT_LINE_AUDIO_DIR']=='/98' and settings['YEMOT_MEMBER_WORKFLOWS']=='yes'
+          and re.fullmatch('[0-9]{6}',settings['YEMOT_AUDIO_PILOT_CODE'])
+          and re.fullmatch('[a-zA-Z0-9_.=-]{25,512}',token) and token not in existing.values(),'PILOT_SETTINGS_INVALID')
+    return env+[k+'='+v for k,v in settings.items()]
+
+def audio_pilot(old,fax,disable):
+    import getpass,warnings
+    check(sys.stdin.isatty() and sys.stdout.isatty(),'TTY_REQUIRED')
+    warnings.simplefilter('error',getpass.GetPassWarning)
+    path=PRIVATE/'runtime.env'
+    st=path.lstat()
+    check(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077,'PRIVATE_FILE_REQUIRED')
+    raw=path.read_bytes()
+    app=inspect(old)
+    base=app['Image']
+    env=app['Config']['Env']
+    image=base
+    settings={}
+    if not disable:
+        verify_enabled(old)
+        helper={'__name__':'pilot'}
+        exec(git('cat-file','blob','d8536d2bf71c3df242535d25aae0a2403cfadc86'),helper)
+        load=helper['load']
+        system=helper['SYSTEM']
+        admin=load(helper['PROBE'])['saved'](PRIVATE,system)
+        query=load(helper['READ'])['query']
+        def vacant():
+            check(query('GetSession',admin).get('username')==system,'SYSTEM_MISMATCH')
+            check(helper['available'](query('GetIVR2Dir',admin,'/'))=='98','PATH_98_REVIEW')
+        vacant()
+        src=FILES[-1]
+        installed=isolated(base,'cat /app/'+src)
+        target=git('cat-file','blob','50d21f16cae343b7243b311c7c55180586bac705')
+        check(installed in (target,git('cat-file','blob','22a22fdd6d655efb11f51653786948e0d371ea3c')),'ADAPTER_CHANGED')
+        tests={p:git('show','f6b745d49df8f5168489a046050e11f6c3d2bfea:'+p) for p in TESTS}
+        if installed!=target:image=build(base,{src:target},tests)
+        else:verify(base,{src:target},tests)
+        print('PILOT_ISOLATED_TESTS_OK')
+        code=getpass.getpass('Test user code (6 digits, not PIN): ')
+        check(re.fullmatch('[0-9]{6}',code),'CODE_FORMAT')
+        token=getpass.getpass('Restricted Yemot key (hidden): ')
+        settings=dict(YEMOT_LINE_AUDIO_TOKEN=token,YEMOT_LINE_AUDIO_DIR='/98',
+                      YEMOT_AUDIO_PILOT_CODE=code,YEMOT_MEMBER_WORKFLOWS='yes')
+        pilot_env(env,settings)
+        check(token!=admin,'USE_SEPARATE_KEY')
+        try:match=query('GetSession',token).get('username')==system
+        except Exception:match=False
+        check(match,'PILOT_SESSION_UNVERIFIED')
+    pilot_env(env,settings)
+    if disable:
+        updated=b''.join(line for line in raw.splitlines(True) if line.partition(b'=')[0].decode() not in PILOT_FIELDS)
+    else:
+        updated=raw+(b'' if raw.endswith(b'\n') else b'\n')+''.join(k+'='+v+'\n' for k,v in settings.items()).encode()
+    confirm='OFF' if disable else 'PILOT'
+    if input('Brief app restart when idle. Type '+confirm+': ')!=confirm:
+        print('NO_SERVICE_CHANGE')
+        return
+    if not disable:vacant()
+    check(path.read_bytes()==raw and layout()==(old,fax[0]),'SETTINGS_CHANGED')
+    with tempfile.TemporaryDirectory(dir=PRIVATE) as tmp:
+        staged=Path(tmp)/'runtime.env'
+        with os.fdopen(os.open(staged,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') as f:
+            f.write(updated)
+            f.flush()
+            os.fsync(f.fileno())
+        install(old,image,fax,True,True,(staged,settings))
+    print('PILOT_OFF' if disable else 'TEST_CHAT_ONLY_READY_AUDIO_UNVERIFIED')
+
 def main():
     check(os.geteuid()==0 and Path.cwd()==Path('/opt/mirkam-line') and
-          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input'],['--update-family'],['--update-ai']),'WRONG_CONTEXT')
+          sys.argv[1:] in (['--prepare'],['--install-idle'],['--enable-idle'],['--update-input'],['--update-family'],['--update-ai'],['--pilot'],['--pilot-off']),'WRONG_CONTEXT')
     with open('/run/lock/mirkam-release.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         old,fid=layout()
         fax=health(FAX)
         check(fax[0]==fid,'FAX_CHANGED')
+        if sys.argv[1] in ('--pilot','--pilot-off'):
+            return audio_pilot(old,fax,sys.argv[1]=='--pilot-off')
         if sys.argv[1]=='--update-ai':
             verify_enabled(old)
             return update_ai(old,fax)
