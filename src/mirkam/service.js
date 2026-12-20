@@ -49,9 +49,22 @@ export class Mirkam {
     return this.store.atomic(()=>{const saved=this.store.put('draft',d,revision);this.store.create('version',user,{draftId:id,answers,court:d.court,attachments:d.attachments});return saved;});
   }
   skip(id,user,revision){let d=this.draft(id,user);if(d.stage!=='dialogue')throw Error('אין שאלה לדילוג.');const topic=TOPICS.find(t=>t.key===nextTopic(d));if(!topic||topic.required)throw Error('אי אפשר לדלג על פרט חובה.');d={...this.invalidate(d),answers:{...d.answers,[topic.key]:''},editing:null};if(!nextTopic(d))d.stage='review';return this.store.put('draft',d,revision);}
-  edit(id,user,key,revision){let d=this.draft(id,user);if(!['review','dialogue','answer-review'].includes(d.stage)||!TOPICS.some(t=>t.key===key))throw Error('אי אפשר לערוך את הפרט הזה.');return this.store.put('draft',{...this.invalidate(d),editing:key,pending:null,stage:'dialogue'},revision);}
+  cancelEdit(id,user,revision){
+    const d=this.draft(id,user);
+    if(!d.editing||!['dialogue','answer-review'].includes(d.stage))throw Error('אין תיקון פתוח.');
+    const original={...this.invalidate(d),editing:null,pending:null,helper:null};
+    original.stage=nextTopic(original)?'dialogue':'review';
+    return this.store.put('draft',original,revision);
+  }
+  edit(id,user,key,revision){let d=this.draft(id,user);if(!['review','dialogue','answer-review'].includes(d.stage)||!TOPICS.some(t=>t.key===key))throw Error('אי אפשר לערוך את הפרט הזה.');return this.store.put('draft',{...this.invalidate(d),editing:key,helper:null,pending:null,stage:'dialogue'},revision);}
   restore(id,user,revision){const d=this.draft(id,user);if(d.stage!=='answer-review'||!d.pending?.aiProposal)throw Error('אין הצעת ניסוח לשחזור.');return this.store.put('draft',{...d,pending:{...d.pending,text:d.pending.original,aiProposal:false}},revision);}
-  reserveAI(user){this.requireService(user);const date=new Date().toISOString().slice(0,10),id=hash([user,date]),limit=Number(process.env.MIRKAM_AI_REQUESTS_PER_DAY)||40;return this.store.atomic(()=>{const usage=this.store.get('usage',id);if((usage?.requests||0)>=limit)throw Error('מכסת בקשות העוזר להיום הסתיימה. אפשר לשמור ולהמשיך בלי העוזר.');if(usage)return this.store.put('usage',{...usage,requests:usage.requests+1});return this.store.create('usage',user,{id,date,requests:1});});}
+  dailyLimit(){return Number(process.env.MIRKAM_AI_REQUESTS_PER_DAY)||40;}
+  remainingAI(user){
+    const date=new Date().toISOString().slice(0,10),limit=this.dailyLimit();
+    const used=this.store.get('usage',hash([user,date]))?.requests||0;
+    return {limit,remaining:Math.max(0,limit-used)};
+  }
+  reserveAI(user){this.requireService(user);const date=new Date().toISOString().slice(0,10),id=hash([user,date]),limit=this.dailyLimit();return this.store.atomic(()=>{const usage=this.store.get('usage',id);if((usage?.requests||0)>=limit)throw Error('מכסת בקשות העוזר להיום הסתיימה. אפשר לשמור ולהמשיך בלי העוזר.');if(usage)return this.store.put('usage',{...usage,requests:usage.requests+1});return this.store.create('usage',user,{id,date,requests:1});});}
   async coach(id,user,text='',validate=()=>{}){
     const d=this.draft(id,user);if(!d.aiEnabled)throw Error('עזרת AI כבויה למסמך זה.');if(!['dialogue','answer-review'].includes(d.stage))throw Error('עזרה אינה זמינה בשלב זה.');if(!this.providers.coach)throw Error('שירות העוזר טרם הוגדר.');
     if(text)text=validText(text);const topic=TOPICS.find(t=>t.key===(d.pending?.key||nextTopic(d)));this.reserveAI(user);
