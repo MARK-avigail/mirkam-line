@@ -2,9 +2,12 @@
 import tempfile,stat,fcntl,os,re,subprocess,sys
 from pathlib import Path
 INSTALLER='cf0f2116fcbc78ba23cb84060e5915029247f521'
-REV='1f85ea5e3e709b6ce653eb3ded82813d1d9cda8d'
+REV='0d611415ad067c808c9136ee4ff3d08cb95d71ff'
 BEFORE={'src/mirkam/voice.js':'9ecb4cad1426e3fa2953dc383e445058bde19e71',
         'src/mirkam/yemot-line.js':'c721dd511688104d3b855cba45b00198e9ee3e8c'}
+
+PREVIOUS_MAIL={'src/mirkam/voice.js':'2305815981716ef9ebae487a88c18467dbf89d12',
+               'src/mirkam/yemot-line.js':'3802bde35e96e46a33e5c56223d9a60dd0726751'}
 
 COURT="""import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
@@ -47,24 +50,23 @@ def update(m):
     get=m['git']
     target={f:get('show',REV+':'+f) for f in BEFORE}
     current={f:m['isolated'](base,'cat /app/'+f) for f in BEFORE}
-    if flag in env:
-        check(current==target and env[flag]=='yes','MAIL_CONFIG_REVIEW')
-        print('MAIL_PILOT_ALREADY_ENABLED')
-        return
-    tests={f:get('show',REV+':'+f) for f in m['TESTS']}
+    check(flag not in env or env[flag]=='yes','MAIL_CONFIG_REVIEW')
     if current==target:
-        image=base
-        m['verify'](base,target,tests)
-    else:
-        check(all(current[f]==get('cat-file','blob',sha) for f,sha in BEFORE.items()),'PILOT_VERSION_REVIEW')
-        image=m['build'](base,target,tests)
-    print('ISOLATED_MAIL_TESTS_OK')
-    action=input('Only after calls end. Brief restart. DRAFT for drafts only'+(' or MAIL to allow real family mail after caller confirmation' if smtp else '')+': ')
-    if action not in ('DRAFT','MAIL') or (action=='MAIL' and not smtp) or (action=='DRAFT' and current==target):
+        print('TALK_ALREADY_INSTALLED')
+        return
+    versions=(PREVIOUS_MAIL,) if flag in env else (BEFORE,PREVIOUS_MAIL)
+    check(any(all(current[f]==get('cat-file','blob',sha) for f,sha in version.items())
+              for version in versions),'PILOT_VERSION_REVIEW')
+    tests={f:get('show',REV+':'+f) for f in m['TESTS']}
+    image=m['build'](base,target,tests)
+    print('ISOLATED_TALK_TESTS_OK')
+    offer=smtp and flag not in env
+    action=input('Only after calls end. Brief restart. TALK keeps current mail settings'+(' or MAIL to also allow real family mail after caller confirmation' if offer else '')+': ')
+    if action!='TALK' and not (offer and action=='MAIL'):
         print('NO_SERVICE_CHANGE')
         return
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
-    if action=='DRAFT':
+    if action=='TALK':
         m['install'](old,image,fax,enable=True,upgrade=True)
     else:
         runtime=m['PRIVATE']/'runtime.env'
