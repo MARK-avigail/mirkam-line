@@ -86,7 +86,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
       }
       const {user}=identity.authenticate(c.token);
       if(!user.active||user.oversight||c.userId!==user.id||
-         (s.uid && s.uid!==user.id)||!['main','branch'].includes(c.phase))fail();
+         (s.uid && s.uid!==user.id)||!['main','branch','family-inbox'].includes(c.phase))fail();
       s.uid=user.id;
       return user;
     }
@@ -131,8 +131,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         if(c.phase==='login-code'&&value!==user.code)fail();
         if(c.phase==='login-pin'&&c.code!==user.code)fail();
       }else if(c.phase==='branch'){
-        // Permit only the original menu's read-only status and announcement actions.
-        const allowed=(c.branch==='2'&&['2','3'].includes(value))||
+        // Permit only the original menu's read-only actions including family replies and contacts.
+        const allowed=(['2','4'].includes(c.branch)&&['2','3'].includes(value))||
                       (c.branch==='5'&&['1','2'].includes(value));
         if(!allowed&&!['7','8','*'].includes(value))
           return ask(s,'האפשרות עדיין לא זמינה בקו, לחזרה לתפריט הקישו 8, ליציאה 7','keys');
