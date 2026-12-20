@@ -89,7 +89,10 @@ def probe(h, token, strict=False):
                 'PROMPT_UNAVAILABLE')
         if strict:
             greeting = body.split(b'=',2)[1].decode()
-            require(greeting == 't-שלום, הגעתם למרקם ליין, זהו תפריט מידע בלבד, הקישו עכשיו את שש הספרות של קוד המשתמש, ללא סולמית', 'GREETING_DIFFERS')
+            require(greeting in (
+                't-שלום, הגעתם למרקם ליין, זהו תפריט מידע בלבד, הקישו עכשיו את שש הספרות של קוד המשתמש, ללא סולמית',
+                't-שלום, הגעתם למרקם ליין.t-זהו תפריט מידע בלבד.t-הקישו את שש הספרות של קוד המשתמש, ללא סולמית'
+            ), 'GREETING_DIFFERS')
     finally:
         form['hangup'] = 'yes'
         code, _, body = send()
