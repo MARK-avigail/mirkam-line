@@ -79,7 +79,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     chatVoiceExit:sid=>active.get(sid)?.member===true,
     onJob:(sid,id,work)=>{
       const session=active.get(sid);
-      if(session?.member)session.work={id,work};
+      if(session?.member){
+        session.work={id,work};
+        const timing=session.timing;
+        if(timing)work.then(()=>{timing.finished=performance.now();},()=>{});
+      }
     },
     authorize:(req,data)=>req.internal===active.get(data.CallSid)&&!!req.internal&&!req.internal.closed,
     retain:(uid,id,details)=>{
@@ -92,7 +96,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       const r=audio.get(id);
       if(!r)fail();
       audio.delete(id);
-      return service.providers.transcribe(r.wav,'audio/wav');
+      const timing=active.get(r.callId)?.timing;
+      if(timing)timing.startStt=performance.now();
+      const text=await service.providers.transcribe(r.wav,'audio/wav');
+      if(timing)timing.endStt=performance.now();
+      return text;
     }
   });
   function close(s){
@@ -152,7 +160,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   }
   function waiting(s,mode){
     s.mode=mode;s.field=field();s.n=1;
-    s.out='read=t-רק רגע='+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
+    // A noop message collects cancellation or the timeout without synthesizing filler.
+    s.out=(s.followChat?'read=noop-w=':'read=t-רק רגע=')+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
     return s.out;
   }
   function startAudio(s,c,prompt){
@@ -167,7 +176,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   }
   async function advance(s,value){
     // Count the file download against this callback's waiting budget.
-    const deadline=performance.now()+2200;
+    const deadline=performance.now()+(s.followChat?2500:2200);
     let c=call(s.id);
     const user=requireUser(s,c);
     let data={CallSid:s.id},suffix='';
@@ -185,7 +194,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(s.mode==='audio'){
         if(![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
         // Keep a single download across callbacks, even if the carrier is slow.
-        s.loading=getAudio(s.path,a.token).then(wav=>({wav}),()=>({wav:null}));
+        const timing=s.timing=s.member&&c.phase==='chat'?{start:performance.now()}:null;
+        s.loading=getAudio(s.path,a.token).then(wav=>{
+          if(timing)timing.downloaded=performance.now();
+          return {wav};
+        },()=>({wav:null}));
       }
       const result=await within(s,s.loading,deadline-performance.now());
       c=call(s.id);requireUser(s,c);
@@ -274,7 +287,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
          xml.includes('timeout="1"')&&!xml.includes('<Record')){
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
-      if(c.phase!=='chat'&&c.phase!=='processing')s.followChat=null;
+      if(c.phase!=='chat'&&c.phase!=='processing'){s.followChat=null;s.timing=null;}
       const signedIn=s.member&&!s.uid&&!!c.token;
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
@@ -302,7 +315,17 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
               if(!notice&&s.followChat&&s.followChat===c.conversationId&&prompt.trim()){
                 if(service.membership(s.uid).status==='expired')
                   return ask(s,'המינוי הסתיים, לחזרה לתפריט הקישו שמונה','keys');
-                return startAudio(s,c,prompt);
+                const response=startAudio(s,c,prompt);
+                const t=s.timing;
+                s.timing=null;
+                if(t?.finished&&t.endStt){
+                  const ms=n=>Math.round(n);
+                  console.info('LINE_CHAT_MS',JSON.stringify({
+                    download:ms(t.downloaded-t.start),transcription:ms(t.endStt-t.startStt),
+                    answerAndSave:ms(t.finished-t.endStt),total:ms(performance.now()-t.start)
+                  }));
+                }
+                return response;
               }
               return ask(s,[...(notice?privacy:[]),prompt,
                 'אחרי כל תשובה ההקלטה תתחיל בצליל, לסיום דבריכם הקישו סולמית',
