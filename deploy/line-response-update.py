@@ -2,7 +2,7 @@
 import fcntl,os,re,subprocess,sys
 from pathlib import Path
 INSTALLER='8a7367bfa7b17ef05309af666d69f8ba604003c7'
-REV='c747b79302044aca5e99532f6a3a534db0ab7a43'
+REV='f77cd5cd88e0419dc254defe110d6d8cdab9e041'
 BEFORE={'src/mirkam/voice.js':'bb230eae80ae437943be851886cda72dbe09e760',
         'src/mirkam/yemot-line.js':'50d21f16cae343b7243b311c7c55180586bac705'}
 
@@ -27,7 +27,7 @@ def update(m):
     check(all(current[f]==get('cat-file','blob',sha) for f,sha in BEFORE.items()),'PILOT_VERSION_REVIEW')
     tests={f:get('show',REV+':'+f) for f in m['TESTS']}
     image=m['build'](base,target,tests)
-    print('ISOLATED_TIMING_TESTS_OK')
+    print('ISOLATED_WELCOME_AND_TIMING_TESTS_OK')
     if input('Only after calls end. Brief app restart. Type FAST: ')!='FAST':
         print('NO_SERVICE_CHANGE')
         return
