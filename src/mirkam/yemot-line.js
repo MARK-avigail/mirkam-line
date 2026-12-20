@@ -1,11 +1,11 @@
-// Isolated acceptance or authenticated read-only menu. No outbound delivery.
+// Read-only by default. Member recording and delivery require separate server-side flags.
 import {createHash,randomBytes} from 'node:crypto';
 import {createVoice} from './voice.js';
 
 import {BRANCHES} from './workflow.js';
 
 // Use the same permissions to announce and dispatch read-only member actions.
-const available=(branch,digit)=>['2','4'].includes(branch)?['2','3'].includes(digit):
+const readOnly=(branch,digit)=>['2','4'].includes(branch)?['2','3'].includes(digit):
   branch==='5'&&['1','2'].includes(digit);
 // Spell out only keypad instructions. Never rewrite numbers inside a message.
 const keyNames=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע'];
@@ -26,7 +26,7 @@ function audioConfig(){
   const dir=process.env.YEMOT_LINE_AUDIO_DIR, token=process.env.YEMOT_LINE_AUDIO_TOKEN;
   if(!/^\/[1-9]\d{0,5}(?:\/\d{1,6})*$/.test(dir||'') ||
      !/^[a-zA-Z0-9_.=-]{25,512}$/.test(token||'') ||
-     [process.env.YEMOT_LINE_TOKEN,process.env.YEMOT_API_TOKEN,process.env.YEMOT_BRIDGE_TOKEN,
+     [process.env.YEMOT_MEMBER_MENU_TOKEN,process.env.YEMOT_LINE_TOKEN,process.env.YEMOT_API_TOKEN,process.env.YEMOT_BRIDGE_TOKEN,
       process.env.YEMOT_PILOT_TOKEN,process.env.VOICE_ELEMENTS_BRIDGE_TOKEN].includes(token))return;
   return {dir,token};
 }
@@ -46,7 +46,18 @@ async function download(path,token){
   return Buffer.concat(chunks,size);
 }
 
-export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
+export function createYemotLine(service,{now=Date.now,getAudio=download,workflows=process.env.YEMOT_MEMBER_WORKFLOWS==='yes'&&!!process.env.OPENAI_API_KEY,delivery=process.env.YEMOT_MEMBER_DELIVERY==='yes'}={}){
+  // Deployment must opt in separately to capture and delivery. Never accept flags from a caller.
+  const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
+  const send=interactive&&delivery===true;
+  const available=(branch,digit)=>readOnly(branch,digit)||(interactive&&(
+    (branch==='1'&&['1','2'].includes(digit))||(branch==='2'&&digit==='1')||
+    (branch==='3'&&['1','2'].includes(digit))||(branch==='5'&&digit==='3')||
+    (branch==='4'&&digit==='1'&&send&&service.providers.supports?.('email'))));
+  const phases=new Set(['main','branch','family-inbox']);
+  if(interactive)for(const phase of ['draft-list','draft','draft-clarify','delivery-channel','conversation-list',
+    'chat','ticket','processing','job-error'])phases.add(phase);
+  if(send)for(const phase of ['delivery-confirm','contact-list','family-compose','family-review'])phases.add(phase);
   const {store,identity}=service, active=new Map(), audio=new Map();
   const call=id=>store.get('call',id);
   const voice=createVoice(service,{
@@ -95,7 +106,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
       }
       const {user}=identity.authenticate(c.token);
       if(!user.active||user.oversight||c.userId!==user.id||
-         (s.uid && s.uid!==user.id)||!['main','branch','family-inbox'].includes(c.phase))fail();
+         (s.uid && s.uid!==user.id)||!phases.has(c.phase))fail();
       s.uid=user.id;
       return user;
     }
@@ -109,6 +120,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     let c=call(s.id);
     const user=requireUser(s,c);
     let data={CallSid:s.id},suffix='';
+    // A status poll belongs to the job, never to the next question or an approval.
+    if(s.mode==='waiting'&&!['7','8'].includes(value))value=undefined;
     if(s.mode==='audio'){
       const a=audioConfig();
       if(!a||a.dir!==s.dir||![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
@@ -157,7 +170,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         return s.out;
       }
       // The test line can review a draft but cannot send it or contact a recipient.
-      if(['delivery-channel','delivery-confirm','family-review'].includes(c.phase)&&!['7','8','9','*'].includes(value))
+      if(s.member&&c.phase==='delivery-channel'&&['1','2'].includes(value)){
+        const channel=value==='1'?'email':'fax';
+        if(!send||!service.providers.supports?.(channel))
+          return ask(s,'הערוץ אינו זמין, המסמך שמור, לחזרה הקישו שמונה','keys');
+      }
+      if(!(s.member&&send)&&['delivery-channel','delivery-confirm','family-review'].includes(c.phase)&&!['7','8','9','*'].includes(value))
         return ask(s,'שליחה חסומה בבדיקה, לחזרה הקישו 8 או לסיום 7','keys');
       suffix='?input='+c.inputNonce;
       data.Digits=value;
@@ -171,10 +189,17 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
       await voice(req,{writeHead:n=>{status=n;},end:body=>{xml=body;}});
       if(status!==200||!xml||s.closed)fail();
       c=call(s.id);
+      // A fast job may finish between rendering the waiting Gather and fetching the call.
+      // Discard only that stale response, never replay its originating input.
+      if(s.member&&interactive&&c.phase!=='processing'&&xml.includes('<Gather')&&
+         xml.includes('timeout="1"')&&!xml.includes('<Record')){
+        prefix='';suffix='';data={CallSid:s.id};continue;
+      }
       const signedIn=s.member&&!s.uid&&!!c.token;
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
       if(signedIn){
+        s.notice=interactive;
         if(!xml.includes('<Redirect')||c.phase!=='main')fail();
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
@@ -188,14 +213,30 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         s.nonce=c.inputNonce;
         if(!s.nonce)fail();
         if(xml.includes('<Record')){
-          if(s.member)fail();
+          if(s.member&&!interactive)fail();
+          if(s.member)return ask(s,[text.replace('להקלטה המתינו לצליל',''),
+            'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
           const ready=audioConfig()&&service.providers.transcribe;
           return ask(s,text+(ready?', להקלטת דוגמה הקישו 1, לחזרה 8':
             ', ההקלטה כבויה בבדיקה, לחזרה 8 או לסיום 7'),ready?'record-choice':'no-audio');
         }
+        if(s.member&&c.phase==='processing'){
+          s.mode='waiting';s.field=field();s.n=1;
+          s.out='read=t-רק רגע, הבקשה בטיפול='+s.field+',no,1,1,2,No,no,no,,,1,Ok,WAIT,';
+          return s.out;
+        }
+        if(s.member&&c.phase==='delivery-channel'){
+          const actions=[];
+          if(send&&service.providers.supports?.('email'))actions.push('לבחירת מייל, הקישו אחת');
+          if(send&&service.providers.supports?.('fax'))actions.push('לבחירת פקס, הקישו שתיים');
+          return ask(s,['העתירה שמורה',...(actions.length?actions:['השליחה עדיין אינה זמינה']),
+             'לחזרה לתפריט בלי לשלוח, הקישו שמונה'],'keys');
+        }
         if(c.phase==='processing')return ask(s,'העיבוד נמשך, לבדיקה הקישו 1, לחזרה 8','keys');
         const n=Number(xml.match(/<Gather[^>]*numDigits="([16])"/)?.[1]);
         if(!n||!text)fail();
+        if(s.member&&interactive&&c.phase==='login-code'&&!s.field)
+          return ask(s,['שלום, הגעתם למרקם ליין','הקישו את שש הספרות של קוד המשתמש, ללא סולמית'],'keys',6);
         if(c.phase==='login-code'&&!s.field)
           return ask(s,s.member?['שלום, הגעתם למרקם ליין','זהו תפריט מידע בלבד','הקישו את שש הספרות של קוד המשתמש, ללא סולמית']:['שלום, הגעתם למרקם ליין','זו שיחת ניסיון עם עוזר בינה מלאכותית',
             'הקישו קוד משתמש לבדיקה בלבד, שש ספרות'],'keys',n);
@@ -204,7 +245,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
         if(s.member&&c.phase==='main'&&text.includes(BRANCHES[0].title+', הקישו 1')){
           const greeting=text.slice(0,text.lastIndexOf(BRANCHES[0].title+', הקישו 1')).trim().replace(', מה שלומך? אני כאן לעזור','');
           const open=BRANCHES.filter(b=>b.children.some(item=>available(b.digit,item.digit)));
-          return ask(s,[greeting,...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
+          const notice=s.notice;s.notice=false;
+          return ask(s,[greeting,...(notice?['קטעי הדיבור מוקלטים ונשמרים לארבעה חודשים, ובעלת המערכת יכולה להאזין להם לצורך טיפול ובקרה']:[]),...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
         }
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
@@ -229,7 +271,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     if(form.get('hangup')==='yes'){if(s)close(s);return '';}
     if(!s){
       if(call(sid)||active.size>=2||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
-      s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000};
+      s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000,limit:now()+55*60_000};
       active.set(sid,s);
     }
     // Never replay a prompt after access was revoked or a different test user was selected.
@@ -245,6 +287,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download}={}){
     }
     s.replays=0;
     if(values.length>1){close(s);return stop;}
+    if(member&&interactive&&s.uid&&values.length===1&&values[0]!=='WAIT')s.until=Math.min(s.limit,now()+15*60_000);
     s.pending=advance(s,values[0]).catch(()=>{
       if(!s.closed)close(s);
       return s.member?stop:interrupted;
