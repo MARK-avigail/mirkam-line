@@ -3,6 +3,30 @@ import { BRANCHES,TOPICS } from './workflow.js';
 import { PROCESSING_FAILURE_PROMPT,DELIVERY_FAILURE_PROMPT } from './speech-cache.js';
 import { transcribeTwilio } from '../ivr/stt.js';
 
+function reviewSegments(text){
+  const parts=[];
+  while(text.length>700){
+    const pause=text.slice(0,700).search(/\s+\S*$/);
+    const end=pause>350?pause+1:700;
+    parts.push(text.slice(0,end));
+    text=text.slice(end);
+  }
+  parts.push(text);
+  return parts;
+}
+const editLabels={
+  subject:'נושא העתירה',relief:'הבקשה מבית המשפט',decision:'ההחלטה',decision_date:'תאריך ההחלטה',facts:'העובדות',
+  prior_requests:'פניות קודמות',prior_petition:'עתירה קודמת',grounds:'הנימוקים',urgency:'דחיפות',annexes:'מסמכים תומכים'
+};
+const localDate=new Intl.DateTimeFormat('he-IL',{timeZone:'Asia/Jerusalem',day:'numeric',month:'long',year:'numeric'});
+function membershipSpeech(service,uid){
+  const m=service.membership(uid);
+  if(m.status==='expired')return say('המינוי אינו פעיל. הטיוטות נשמרות בחשבון.');
+  const until=m.status==='paid'?m.paidUntil:m.trialUntil;
+  const status=m.status==='free'?'המינוי ללא חיוב':(m.status==='paid'?'המינוי פעיל':'תקופת ניסיון בתוקף')+' עד '+localDate.format(until);
+  const {remaining,limit}=service.remainingAI(uid);
+  return say(status+'.')+say('במכסה היומית נותרו '+remaining+' מתוך '+limit+' פעולות עוזר. תמלול ומענה נספרים בנפרד.');
+}
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const say=s=>`<Say language="he-IL" voice="${escape(process.env.TWILIO_TTS_VOICE||'Google.he-IL-Standard-A')}">${escape(s)}</Say>`;
 const deliveryStatus=status=>({accepted_by_mail_server:'שרת המייל קיבל את המסמכים. המסירה לנמען עדיין לא אומתה.',accepted_by_fax_provider:'ספק הפקס קיבל את המסמכים. המסירה עדיין בבדיקה.',fax_delivered:'ספק הפקס אישר מסירה.',fax_failed:'הפקס לא נמסר. יש לפנות למשרד.',delivery_unknown:'מצב המשלוח בבירור מול המשרד.',sending:'המשלוח בטיפול.'}[status]||'מצב המשלוח ייבדק במשרד.');
@@ -170,7 +194,7 @@ export function createVoice(service,transport={}){
           else if(b.digit==='4'&&digit==='2'){c={...c,familyReadMessage:null,familyReadPart:0};out=familyMail(uid);}
           else if(b.digit==='4'&&digit==='3'){out=gather((service.contacts(uid).map(x=>x.name).join('. ')||'אין אנשי קשר מאושרים. אפשר לפנות למשרד.')+ ' לחזרה הקישו 8.');}
           else if(b.digit==='5'&&digit==='1'){out=gather((store.list('announcement','all').filter(a=>a.active).map(a=>a.text).join('. ')||'אין הודעות חדשות.')+ ' לחזרה הקישו 8.');}
-          else if(b.digit==='5'&&digit==='2'){const m=service.membership(uid);out=say(`מצב המינוי: ${{free:'ללא חיוב',trial:'תקופת ניסיון',paid:'פעיל',expired:'תקופת הניסיון הסתיימה'}[m.status]}. הטיוטות נשמרות בחשבון.`)+gather('לחזרה הקישו 8.');}
+          else if(b.digit==='5'&&digit==='2'){out=membershipSpeech(service,uid)+gather('לחזרה הקישו 8.');}
           else if(b.digit==='5'&&digit==='3'){c=save({...c,phase:'ticket'});out=redirect();}else out=redirect();
         }else if(c.phase==='family-inbox'){out=familyMail(uid,digit);
         }else if(['draft-list','conversation-list','contact-list'].includes(c.phase)){
@@ -181,6 +205,26 @@ export function createVoice(service,transport={}){
           const chosen=/^[1-6]$/.test(digit)?visible[Number(digit)-1]:null;
           if(chosen){c=save({...c,...(c.phase==='draft-list'?{draftId:chosen.id,phase:'draft'}:c.phase==='conversation-list'?{conversationId:chosen.id,phase:'chat'}:{contactId:chosen.id,phase:'family-compose'})});out=redirect();}
           else out=items.length?gather(visible.map((x,i)=>`${x.name||x.answers?.subject||'טיוטה שמורה'}, הקישו ${i+1}`).join('. ')+(pages>1?`. עמוד ${page+1} מתוך ${pages}. לרשימה הבאה הקישו 0.`:'')+' לחזרה 8. לשמירה ויציאה 7.'):say('אין פריטים שמורים.')+gather('לחזרה הקישו 8.');
+        }else if(c.phase==='draft-edit'){
+          const d=service.draft(c.draftId,uid);
+          if(d.stage!=='review'||d.revision!==c.editRevision||reviewHash(d.id,uid)!==c.reviewHash){
+            c=save({...c,phase:'draft',reviewHash:null,reviewCompleted:false,presentedReview:null});
+            out=say('הטיוטה השתנתה. נחזור לנוסח העדכני.')+redirect();
+          }else if(digit==='9'){
+            c=save({...c,phase:'draft',presentedReview:null});out=redirect();
+          }else{
+            const page=digit==='0'?(c.editPage+1)%Math.ceil(TOPICS.length/5):c.editPage;
+            const items=TOPICS.slice(page*5,page*5+5);
+            const selected=c.editPresented===page&&/^[1-5]$/.test(digit)?items[Number(digit)-1]:null;
+            if(selected){
+              service.edit(d.id,uid,selected.key,d.revision);
+              c=save({...c,phase:'draft',reviewHash:null,reviewIndex:0,presentedReview:null,editPresented:null});
+              out=redirect();
+            }else{
+              c=save({...c,editPage:page,editPresented:page});
+              out=gather('איזה פרט לתקן? '+items.map((t,i)=>editLabels[t.key]+' להקיש '+(i+1)).join(', ')+', לעוד פרטים הקישו אפס, לחזרה להקראה בלי שינוי הקישו תשע.');
+            }
+          }
         }else if(c.phase==='draft'){
           const d=service.viewDraft(c.draftId,uid);
           if(d.stage==='profile'){if(digit==='1'){service.confirmProfile(d.id,uid,d.revision);out=redirect();}else out=gather(`שם: ${user.name}. מספר זהות: ${user.identity.split('').join(' ')}. מספר אסיר: ${user.prisonerNumber}. בית סוהר: ${user.prison}. לאישור הפרטים הקישו 1. לתיקון דרך המשרד הקישו 8.`);}
@@ -192,32 +236,42 @@ export function createVoice(service,transport={}){
             else out=targets.length?gather(visible.map((t,i)=>`${t.name}, הקישו ${i+1}`).join('. ')+(pages>1?`. עמוד ${page+1} מתוך ${pages}. לרשימה הבאה 0.`:'')+' לחזרה 8. לשמירה ויציאה 7.'):say('התאמת בית המשפט עדיין לא אומתה במשרד. הטיוטה נשמרה.')+gather('לחזרה הקישו 8.');
           }
           else if(d.stage==='dialogue'){
-            if(digit==='0'){service.skip(d.id,uid,d.revision);out=redirect();}
+            if(digit==='0'&&d.editing){service.cancelEdit(d.id,uid,d.revision);out=redirect();}
+            else if(digit==='0'){service.skip(d.id,uid,d.revision);out=redirect();}
             else if(digit==='9'){c=job(c,'coach',async()=>{const result=await service.coach(d.id,uid,'',validate);return {phase:'draft',speech:result.helper};});out=redirect();}
             else if(data.RecordingUrl){const recordingId=data.RecordingSid||data.RecordingUrl;if(c.lastRecording===recordingId)out=redirect();else{c=save({...c,lastRecording:recordingId});c=job(c,'transcribe',async()=>{retain(uid,recordingId);service.reserveAI(uid);const text=await transcribe(data.RecordingUrl);validate();await service.answerWithCoach(d.id,uid,text,d.revision,validate);return {phase:'draft'};});out=redirect();}}
-            else {c={...c,inputNonce:randomUUID(),recordNonce:randomUUID()};out=`<Gather numDigits="1" action="/voice/step?input=${c.inputNonce}" timeout="4">${say((c.speech||'')+d.question+' לעזרה 9, לדילוג על שדה רשות 0, לשמירה ויציאה 7. להקלטה המתינו לצליל. סולמית מסיימת.')}</Gather><Record action="/voice/step?record=${c.recordNonce}" method="POST" maxLength="180" timeout="5" finishOnKey="#" playBeep="true"/>${redirect()}`;}
+            else {c={...c,inputNonce:randomUUID(),recordNonce:randomUUID()};out=`<Gather numDigits="1" action="/voice/step?input=${c.inputNonce}" timeout="4">${say((c.speech||'')+d.question+' לעזרה 9, '+(d.editing?'לביטול התיקון ושמירת הנוסח הקודם הקישו אפס':'לדילוג על שדה רשות 0')+', לשמירה ויציאה 7. להקלטה המתינו לצליל. סולמית מסיימת.')}</Gather><Record action="/voice/step?record=${c.recordNonce}" method="POST" maxLength="180" timeout="5" finishOnKey="#" playBeep="true"/>${redirect()}`;}
           }else if(d.stage==='answer-review'){
-            if(['1','2'].includes(digit)){service.confirmAnswer(d.id,uid,digit==='1',d.revision);out=redirect();}
+            if(digit==='0'&&d.editing){service.cancelEdit(d.id,uid,d.revision);out=redirect();}
+            else if(['1','2'].includes(digit)){service.confirmAnswer(d.id,uid,digit==='1',d.revision);out=redirect();}
             else if(digit==='4'){c=job(c,'coach',async()=>{const result=await service.coach(d.id,uid,'',validate);return {phase:'draft',speech:result.helper};});out=redirect();}
             else if(digit==='6'){service.restore(d.id,uid,d.revision);out=redirect();}
             else if(digit==='5'){c=save({...c,phase:'draft-clarify'});out=record('אמרו את ההשלמה. סיימו בסולמית.',120);}
-            else out=gather(`${d.helper||''} שמעתי: ${d.pending.text}. לאישור 1, להקלטה מחדש 2, לשמוע שוב 3, להצעת ניסוח 4, להוספת פרט 5, לחזרה למקור 6.`);
+            else out=gather(`${d.helper||''} שמעתי: ${d.pending.text}. לאישור 1, להקלטה מחדש 2, לשמוע שוב 3, להצעת ניסוח 4, להוספת פרט 5, לחזרה למקור 6.${d.editing?" לביטול התיקון הקישו אפס.":""}`);
           }else if(d.stage==='review'){
             const currentReviewHash=reviewHash(d.id,uid);
             if(c.reviewHash!==currentReviewHash)c=save({...c,reviewHash:currentReviewHash,reviewCompleted:false,reviewIndex:0,presentedReview:null});
-            const text=service.package(d.id,uid).map(x=>x.text).join('\n'),parts=text.match(/[\s\S]{1,700}/g)||[''],index=Math.min(c.reviewIndex||0,parts.length-1);
-            if(digit==='1'&&c.presentedReview===index){c=save({...c,reviewIndex:index+1,presentedReview:null});if(index===parts.length-1){c=save({...c,phase:'delivery-channel',reviewCompleted:true});}out=redirect();}
-            else{c=save({...c,presentedReview:index});out=gather(parts[index]+(index===parts.length-1?' הסתיימה ההקראה. לאישור החבילה ובחירת ערוץ הקישו 1.':' להמשך הקישו 1.')+' לחזרה על הקטע הקישו 3.');}
+            const text=service.package(d.id,uid).map(x=>x.text).join('\n'),parts=reviewSegments(text),index=Math.min(c.reviewIndex||0,parts.length-1);
+            if(digit==='2'&&c.presentedReview===index){
+              c=save({...c,phase:'draft-edit',editRevision:d.revision,editPage:0,editPresented:null,reviewCompleted:false,nonce:null,deliveryPresented:null});
+              out=redirect();
+            }else if(digit==='4'&&index>0&&c.presentedReview===index){
+              c=save({...c,reviewIndex:index-1,presentedReview:null});out=redirect();
+            }else if(digit==='1'&&c.presentedReview===index){c=save({...c,reviewIndex:index+1,presentedReview:null});if(index===parts.length-1){c=save({...c,phase:'delivery-channel',reviewCompleted:true});}out=redirect();}
+            else{c=save({...c,presentedReview:index});out=gather(parts[index]+(index===parts.length-1?' הסתיימה ההקראה. לאישור החבילה ובחירת ערוץ הקישו 1.':' להמשך הקישו 1.')+' לתיקון פרט הקישו 2, לשמיעה חוזרת 3.'+(index?' לקטע הקודם 4.':''));}
           }else out=say('המסמך שמור. מצב המשלוח ייבדק במשרד.')+gather('לחזרה הקישו 8.');
         }else if(c.phase==='draft-clarify'){
           if(data.RecordingUrl){const d=service.draft(c.draftId,uid);c=job(c,'clarify',async()=>{retain(uid,data.RecordingSid||data.RecordingUrl);service.reserveAI(uid);const text=await transcribe(data.RecordingUrl);validate();await service.clarify(d.id,uid,text,d.revision,validate);return {phase:'draft'};});out=redirect();}
           else{c=save({...c,phase:'draft'});out=redirect();}
+        }else if(['delivery-channel','delivery-confirm'].includes(c.phase)&&digit==='9'){
+          c=save({...c,phase:'draft',reviewIndex:0,presentedReview:null,reviewCompleted:false,deliveryPresented:null,nonce:null});
+          out=redirect();
         }else if(c.phase==='delivery-channel'){
-          const channel={1:'email',2:'fax'}[digit];if(channel){const d=service.draft(c.draftId,uid),offered=service.offer(d.id,uid,d.court.id,channel,d.revision);c=save({...c,phase:'delivery-confirm',nonce:offered.approval.nonce});out=redirect();}else out=gather('לשליחה במייל הקישו 1. בפקס 2.');
+          const channel={1:'email',2:'fax'}[digit];if(channel){const d=service.draft(c.draftId,uid),offered=service.offer(d.id,uid,d.court.id,channel,d.revision);c=save({...c,phase:'delivery-confirm',nonce:offered.approval.nonce});out=redirect();}else out=gather('לשליחה במייל הקישו 1. בפקס 2. להקראה ותיקון 9.');
         }else if(c.phase==='delivery-confirm'){
           const d=service.draft(c.draftId,uid),target=service.destination(d.approval.targetId);
           if(digit==='1'&&c.deliveryPresented===c.nonce){const approved=service.approve(d.id,uid,c.nonce,true,d.revision);c=job(c,'delivery',async()=>{const result=await service.send(d.id,uid,approved.revision);return {phase:'main',speech:deliveryStatus(result.status)};});out=redirect();}
-          else{c=save({...c,deliveryPresented:c.nonce});out=gather(`החבילה תישלח אל ${target.name}. ${d.approval.channel==='fax'?'בפקס למספר '+String(target.fax).split('').join(' '):'במייל לכתובת '+String(target.email).split('').join(' ')}. לאישור ושליחה הקישו 1. לחזרה בלי שליחה 8.`);}
+          else{c=save({...c,deliveryPresented:c.nonce});out=gather(`החבילה תישלח אל ${target.name}. ${d.approval.channel==='fax'?'בפקס למספר '+String(target.fax).split('').join(' '):'במייל לכתובת '+String(target.email).split('').join(' ')}. לאישור ושליחה הקישו 1. להקראה ותיקון 9. לחזרה בלי שליחה 8.`);}
         }else if(['chat','family-compose','ticket'].includes(c.phase)){
           if(data.RecordingUrl){const phase=c.phase;c=job(c,'transcribe',async()=>{const providerId=data.RecordingSid||data.RecordingUrl;retain(uid,providerId,{kind:phase,callId:c.id});service.reserveAI(uid);const text=await transcribe(data.RecordingUrl);validate();
             if(phase==='chat'){const conv=store.owned('conversation',c.conversationId,uid),r=await service.chat(conv.id,uid,text,conv.revision,validate,{channel:'telephone'});return {phase:'chat',speech:r.messages.at(-1).text};}
