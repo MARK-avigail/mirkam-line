@@ -301,3 +301,41 @@ test('member empty callbacks stop after three attempts and never sign in',async 
   assert.ok(text.endsWith(end));
   assert.equal(f.store.list('token').length,0);
 });
+
+test('member family menu reads only own approved contacts and incoming replies',async t=>{
+  const f=setup(t);enableMemberMenu();
+  const other=f.service.identity.register({name:'שנייה',identity:'987654321',prison:'בדיקה',prisonerNumber:'456'},'owner');
+  const add=(uid,name,email,text)=>{
+    const c=f.service.approveContact(uid,{name,email},'owner');
+    const m=f.service.compose(uid,c.id,'טיוטה פרטית');
+    f.service.receiveReply(m.id,email,text,c.id,'staff');
+  };
+  add(f.user.id,'רחל','a@example.test','איחולים מהבית');
+  add(other.user.id,'מרים','b@example.test','מידע נפרד');
+  const {press}=await login(f);
+  await press('4');
+  const names=await press('3');
+  assert.match(names,/רחל/);
+  assert.doesNotMatch(names,/מרים|example/);
+  await press('8');await press('4');
+  for(const key of ['2','3','1','2']){
+    const msg=await press(key);
+    assert.match(msg,/איחולים מהבית/);
+    assert.doesNotMatch(msg,/טיוטה פרטית|מידע נפרד|מרים|example/);
+  }
+  assert.match(await press('8'),/כותבים עתירה/);
+  await press('4');
+  assert.match(await press('1'),/עדיין לא זמינה/);
+  assert.equal(f.store.list('message',f.user.id).length,2);
+});
+test('empty family inbox returns to menu and rejects revoked sessions',async t=>{
+  const f=setup(t);enableMemberMenu();
+  const {press}=await login(f);
+  await press('4');
+  assert.match(await press('3'),/אין אנשי קשר מאושרים/);
+  assert.match(await press('2'),/אין תשובות חדשות/);
+  assert.match(await press('8'),/כותבים עתירה/);
+  await press('4');await press('2');
+  f.service.identity.reset(f.user.id,'owner');
+  assert.equal(await press('3'),end);
+});
