@@ -604,7 +604,7 @@ test('pilot supports assisted petitions and new chat, while keeping delivery dis
   assert.match(await press('1'),/אין אנשי קשר מאושרים/);
   await press('8');await press('3');
   const opening=await press('1');
-  assert.match(opening,/מוקלט ונשמר לארבעה חודשים.*להקלטה/);
+  assert.match(opening,/להקלטה הקישו אחת/);
   assert.doesNotMatch(opening,/ימות המשיח|בעלת המערכת|עותק|OpenAI|API/);
   assert.doesNotMatch(opening,/בדיקה|ניסיון|דוגמה|כבויה|תפריט מידע/);
   assert.match(await press('1'),/,record,\/98,/);
@@ -822,7 +822,7 @@ test('member chat automatically records the next turn, preserves context and exi
   const history=[];
   f.service.providers.chat=async input=>{history.push(input);return 'תשובה '+history.length+' &go_to_folder=/0';};
   await press('3');
-  assert.match(await press('1'),/מוקלט.*חזרה לתפריט.*להקלטה/);
+  assert.match(await press('1'),/חזרה לתפריט.*להקלטה/);
   let next=await press('1');
   const files=new Set();
   for(let i=1;i<=3;i++){
@@ -886,13 +886,13 @@ test('repeated missing chat recording offers retry and a working menu without st
   assert.match(await press('8'),/כותבים עתירה/);
   assert.equal(f.store.list('voice-job').length,0);
 });
-for(const [branch,key] of [['3','1'],['4','1'],['5','3']])test('short disclosure once before first recording in '+branch,async t=>{
+for(const [branch,key] of [['3','1'],['4','1'],['5','3']])test('explicit recording choice without a separate announcement in '+branch,async t=>{
   const {press}=await pilotMail(t);
   await press(branch);
   let output=await press(key);
   if(branch==='4')output=await press('1');
-  assert.match(output,/הדיבור מוקלט ונשמר לארבעה חודשים.*להקלטה/);
-  assert.doesNotMatch(output,/ימות המשיח|בעלת המערכת|עותק|OpenAI|API|,record,/);
+  assert.match(output,/להקלטה הקישו אחת/);
+  assert.doesNotMatch(output,/מוקלט|חודשים|טיפול ובקרה|ימות המשיח|בעלת המערכת|עותק|OpenAI|API|,record,/);
   await press('8');await press('3');
   assert.doesNotMatch(await press('1'),/מוקלט|חודשים|ימות המשיח/);
 });
