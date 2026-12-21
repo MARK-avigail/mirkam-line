@@ -20,7 +20,6 @@ const helpText='להצטרפות או לעזרה בכניסה, הקישו תשע
 const accountHelp=['לפתיחת חשבון פנו למשרד החברה, בעצמכם או באמצעות בן משפחה',
   'לאחר ההרשמה תקבלו קוד משתמש וקוד אישי',
   'אם שכחתם את הקוד האישי, המשרד יוכל לאפס אותו לאחר זיהוי'];
-const privacy=['הדיבור מוקלט ונשמר לארבעה חודשים לצורך טיפול ובקרה'];
 const roots=/^YM[a-f0-9]{32}$/;
 const clean=s=>s.replace(/&(?:amp|quot|apos|lt|gt|#39);/g,' ')
   .replace(/\*/g,' כוכבית ').replace(/#/g,' סולמית ')
@@ -294,7 +293,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
       if(signedIn){
-        s.notice=canRecord(s);s.welcome=true;
+        s.welcome=true;
         if(!xml.includes('<Redirect')||c.phase!=='main')fail();
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
@@ -310,11 +309,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(xml.includes('<Record')){
           if(s.member&&!canRecord(s))fail();
           if(s.member){
-            const notice=s.notice;s.notice=false;
             const prompt=text.replace('להקלטה המתינו לצליל','').replace('סולמית מסיימת','');
             if(c.phase==='chat'){
               // One explicit start per conversation. A new file and field for every answer.
-              if(!notice&&s.followChat&&s.followChat===c.conversationId&&prompt.trim()){
+              if(s.followChat&&s.followChat===c.conversationId&&prompt.trim()){
                 if(service.membership(s.uid).status==='expired')
                   return ask(s,'המינוי הסתיים, לחזרה לתפריט הקישו שמונה','keys');
                 const response=startAudio(s,c,prompt);
@@ -329,11 +327,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
                 }
                 return response;
               }
-              return ask(s,[...(notice?privacy:[]),
+              return ask(s,[
                 'דברו אחרי הצליל וסיימו בסולמית, ליציאה אמרו חזרה לתפריט',
                 'להקלטה הקישו אחת, לתפריט שמונה'],'record-choice');
             }
-            return ask(s,[...(notice?privacy:[]),prompt,'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
+            return ask(s,[prompt,'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
           }
           const ready=audioConfig()&&service.providers.transcribe;
           return ask(s,text+(ready?', להקלטה הקישו 1, לחזרה 8':
