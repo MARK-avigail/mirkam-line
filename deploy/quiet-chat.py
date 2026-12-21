@@ -8,7 +8,8 @@ FIX='8f6295cbfe65a6b523cba56f978eece64ca51f4f'
 SHORT='503c174ab1b183fe900cadac5cea2452ac88109c'
 DIRECT='235719843c4da0478f939f8aadb6b870e5edf47f'
 LINE='20ad9a94c4592529568deafda944322b320ea346'
-FILES=['src/mirkam/yemot.js','src/mirkam/yemot-line.js','src/mirkam/providers.js']
+BROWSE='3e9a48635d0b20565fb075608fc1fba96a913e41'
+FILES=['src/mirkam/voice.js','src/mirkam/yemot.js','src/mirkam/yemot-line.js','src/mirkam/providers.js']
 
 def report(log):
     for line in log.splitlines()[-250:]:
@@ -128,37 +129,34 @@ def update(m):
     m['verify_enabled'](old)
     base=app['Image']
     def files(rev,paths):return {f:m['git']('show',rev+':'+f) for f in paths}
-    mark('VOICE_IMAGE')
-    voice='src/mirkam/voice.js'
-    check(m['isolated'](base,'cat /app/'+voice)==files(TALK,[voice])[voice],'VOICE_VERSION_REVIEW')
     mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
     mark('GIT_VERSIONS')
-    previous,target=files(DIRECT,FILES),files(LINE,FILES)
-    rev=LINE
+    previous,target=files(DIRECT,FILES),files(BROWSE,FILES)
+    rev=BROWSE
     action=''
     if current==target:
-        print('LINE_INSTALLED')
+        print('BROWSE_INSTALLED')
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
         action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to DIRECT: ')
         if action=='WEB':return probe(m)
         if action!='RESTORE':return
         rev,target=DIRECT,previous
-    else:check(current==previous,'DIRECT_VERSION_REVIEW')
+    else:check(current in (previous,files(LINE,FILES)),'DIRECT_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==LINE:
-        action=confirm('When idle only. Paid web search and optional carrier speech. Type LINE to install, or WEB to install and run one paid public test: ')
-        if action not in ('LINE','WEB'):
+    if rev==BROWSE:
+        action=confirm('When idle only. Paid web search and optional carrier speech. Type BROWSE to install, or WEB to install and run one paid public test: ')
+        if action not in ('BROWSE','WEB'):
             print('NO_SERVICE_CHANGE')
             return
     mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('LINE_INSTALLED_ROUTING_UNCHANGED' if rev==LINE else 'DIRECT_RESTORED_ROUTING_UNCHANGED',flush=True)
+    print('BROWSE_INSTALLED_ROUTING_UNCHANGED' if rev==BROWSE else 'DIRECT_RESTORED_ROUTING_UNCHANGED',flush=True)
     if action=='WEB':probe(m)
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
