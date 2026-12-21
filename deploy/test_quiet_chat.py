@@ -8,36 +8,41 @@ class Quiet(unittest.TestCase):
         self.h=dict(check=self.assertTrue,APP='app',FAX='fax',TESTS=['tests'],layout=lambda:('app','fax'),
            health=lambda name:(name,1),inspect=lambda name:dict(Image='base',Config=dict(Env=self.env)),
            verify_enabled=Mock(),docker=Mock(return_value=b''),git=lambda op,arg:arg.split(':')[0],
-           isolated=Mock(side_effect=[q['TALK'],q['QUIET'],q['QUIET']]),build=Mock(return_value='image'),install=Mock())
+           isolated=Mock(side_effect=[q['TALK'],q['DIRECT'],q['DIRECT'],q['DIRECT']]),build=Mock(return_value='image'),install=Mock())
     def run_action(self,key):
         with patch('select.select',return_value=([1],[],[])),patch('sys.stdin.readline',return_value=key):q['update'](self.h)
     def test_upgrade(self):
         self.env.append('YEMOT_PILOT_FAMILY_MAIL=yes')
-        self.run_action('DIRECT')
-        self.assertEqual(self.h['build'].call_args.args[2],{'tests':q['DIRECT']})
+        self.run_action('LINE')
+        self.assertEqual(self.h['build'].call_args.args[2],{'tests':q['LINE']})
         self.h['install'].assert_called_once_with('app','image',('fax',1),enable=True,upgrade=True)
-    def test_after_fix(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['FIX'],q['FIX']]
-        self.run_action('DIRECT')
-        self.h['install'].assert_called_once_with('app','image',('fax',1),enable=True,upgrade=True)
-    def test_after_short(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['SHORT'],q['SHORT']]
-        self.run_action('DIRECT')
-        self.h['install'].assert_called_once_with('app','image',('fax',1),enable=True,upgrade=True)
+    def test_paid_probe_opt_in(self):
+        self.h['docker'].return_value=b'WEB_CITED'
+        with patch('builtins.print') as log:self.run_action('WEB')
+        self.h['docker'].assert_called_once()
+        self.assertIn('WEB_CITED',str(log.call_args_list))
+    def test_no_charge_by_default(self):
+        self.run_action('LINE')
+        self.h['docker'].assert_not_called()
+    def test_probe_does_not_print_untrusted_output(self):
+        self.h['docker'].return_value=b'private'
+        with patch('builtins.print') as log:self.run_action('WEB')
+        self.assertNotIn('private',str(log.call_args_list))
+        self.assertIn('WEB_UNCONFIRMED',str(log.call_args_list))
     def test_cancel(self):
         self.run_action('')
         self.h['install'].assert_not_called()
     def test_drift(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['QUIET'],q['TALK']]
-        with self.assertRaises(AssertionError):self.run_action('DIRECT')
+        self.h['isolated'].side_effect=[q['TALK'],q['DIRECT'],q['TALK'],q['DIRECT']]
+        with self.assertRaises(AssertionError):self.run_action('LINE')
         self.h['install'].assert_not_called()
     def test_restore(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['DIRECT'],q['DIRECT']]
+        self.h['isolated'].side_effect=[q['TALK'],q['LINE'],q['LINE'],q['LINE']]
         self.run_action('RESTORE')
-        self.assertEqual(self.h['build'].call_args.args[2],{'tests':q['TALK']})
+        self.assertEqual(self.h['build'].call_args.args[2],{'tests':q['DIRECT']})
         self.h['install'].assert_called_once()
     def test_metrics(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['DIRECT'],q['DIRECT']]
+        self.h['isolated'].side_effect=[q['TALK'],q['LINE'],q['LINE'],q['LINE']]
         self.h['docker'].return_value=b'private\nLINE_CHAT_MS {"private":1,"download":10,"transcription":12,"answerAndSave":19,"total":45}'
         with patch('builtins.print') as log:self.run_action('')
         self.assertNotIn('private',str(log.call_args_list))
@@ -58,7 +63,7 @@ class Quiet(unittest.TestCase):
             probe.assert_called_once_with(403)
     def test_timeout_blocks_install(self):
         self.h['verify_enabled'].side_effect=TimeoutError('private')
-        with self.assertRaises(TimeoutError):self.run_action('DIRECT')
+        with self.assertRaises(TimeoutError):self.run_action('LINE')
         self.assertEqual(q['update'].__globals__['stage'],'MEMBER_AUTH')
         self.h['install'].assert_not_called()
 
