@@ -7,7 +7,8 @@ QUIET='27aa2a79a57927dd7c7d4133751773dfdfc2f09b'
 FIX='8f6295cbfe65a6b523cba56f978eece64ca51f4f'
 SHORT='503c174ab1b183fe900cadac5cea2452ac88109c'
 DIRECT='235719843c4da0478f939f8aadb6b870e5edf47f'
-FILES=['src/mirkam/yemot-line.js','src/mirkam/providers.js']
+LINE='20ad9a94c4592529568deafda944322b320ea346'
+FILES=['src/mirkam/yemot.js','src/mirkam/yemot-line.js','src/mirkam/providers.js']
 
 def report(log):
     for line in log.splitlines()[-250:]:
@@ -90,6 +91,26 @@ def mark(name):
     stage=name
     print('CHECK_'+name,flush=True)
 
+PROBE="""import {liveProviders} from './src/mirkam/providers.js';
+const send=globalThis.fetch;
+let code=0;
+globalThis.fetch=async (url,opts)=>{
+ if(url!=='https://api.openai.com/v1/responses'||code!==0)throw Error();
+ code=-1;
+ const r=await send(url,opts);code=r.status;return r;
+};
+const reply=await liveProviders().chat([{role:'user',text:'מי ראש הממשלה בישראל כעת?'}],{channel:'telephone'});
+console.log(reply.startsWith('לפי ')&&code===200?'WEB_CITED':'WEB_UNCONFIRMED_'+code);
+"""
+def probe(m):
+    try:
+        result=m['docker']('exec','-w','/app',m['APP'],'node','--input-type=module','-e',PROBE).strip()
+        if re.fullmatch(rb'WEB_(?:CITED|UNCONFIRMED_(?:[0-9]{1,3}|-1))',result):
+            print(result.decode())
+            return
+    except Exception:pass
+    print('WEB_UNCONFIRMED')
+
 def update(m):
     check=m['check']
     mark('LAYOUT')
@@ -113,26 +134,32 @@ def update(m):
     mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
     mark('GIT_VERSIONS')
-    previous,target=files(TALK,FILES),files(DIRECT,FILES)
-    rev=DIRECT
+    previous,target=files(DIRECT,FILES),files(LINE,FILES)
+    rev=LINE
+    action=''
     if current==target:
-        print('DIRECT_INSTALLED')
+        print('LINE_INSTALLED')
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
-        if confirm('Enter to keep. Only when idle type RESTORE to revert to TALK: ')!='RESTORE':return
-        rev,target=TALK,previous
-    else:check(current in (files(QUIET,FILES),files(FIX,FILES),files(SHORT,FILES)),'QUIET_VERSION_REVIEW')
+        action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to DIRECT: ')
+        if action=='WEB':return probe(m)
+        if action!='RESTORE':return
+        rev,target=DIRECT,previous
+    else:check(current==previous,'DIRECT_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==DIRECT and confirm('Only after calls end. Brief restart. Type DIRECT: ')!='DIRECT':
-        print('NO_SERVICE_CHANGE')
-        return
+    if rev==LINE:
+        action=confirm('When idle only. Paid web search and optional carrier speech. Type LINE to install, or WEB to install and run one paid public test: ')
+        if action not in ('LINE','WEB'):
+            print('NO_SERVICE_CHANGE')
+            return
     mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('DIRECT_INSTALLED_ROUTING_UNCHANGED' if rev==DIRECT else 'TALK_RESTORED_ROUTING_UNCHANGED')
+    print('LINE_INSTALLED_ROUTING_UNCHANGED' if rev==LINE else 'DIRECT_RESTORED_ROUTING_UNCHANGED',flush=True)
+    if action=='WEB':probe(m)
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
     m={'__name__':'release'}
