@@ -9,6 +9,7 @@ SHORT='503c174ab1b183fe900cadac5cea2452ac88109c'
 DIRECT='235719843c4da0478f939f8aadb6b870e5edf47f'
 LINE='20ad9a94c4592529568deafda944322b320ea346'
 BROWSE='3e9a48635d0b20565fb075608fc1fba96a913e41'
+LEGAL='c3300d3dc7c1887aad9bfed20386ec99f2b24cc2'
 FILES=['src/mirkam/voice.js','src/mirkam/yemot.js','src/mirkam/yemot-line.js','src/mirkam/providers.js']
 
 def report(log):
@@ -100,17 +101,17 @@ globalThis.fetch=async (url,opts)=>{
  code=-1;
  const r=await send(url,opts);code=r.status;return r;
 };
-const reply=await liveProviders().chat([{role:'user',text:'מי ראש הממשלה בישראל כעת?'}],{channel:'telephone'});
-console.log(reply.startsWith('לפי ')&&code===200?'WEB_CITED':'WEB_UNCONFIRMED_'+code);
+const reply=await liveProviders().chat([{role:'user',text:'חפש פקודת נציבות בנושא ביקורים'}],{channel:'telephone'});
+console.log(reply.startsWith('נמצא באתר ')&&code===200?'LEGAL_TITLE_FOUND':'LEGAL_UNCONFIRMED_'+code);
 """
 def probe(m):
     try:
         result=m['docker']('exec','-w','/app',m['APP'],'node','--input-type=module','-e',PROBE).strip()
-        if re.fullmatch(rb'WEB_(?:CITED|UNCONFIRMED_(?:[0-9]{1,3}|-1))',result):
+        if re.fullmatch(rb'LEGAL_(?:TITLE_FOUND|UNCONFIRMED_(?:[0-9]{1,3}|-1))',result):
             print(result.decode())
             return
     except Exception:pass
-    print('WEB_UNCONFIRMED')
+    print('LEGAL_UNCONFIRMED')
 
 def update(m):
     check=m['check']
@@ -132,31 +133,31 @@ def update(m):
     mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
     mark('GIT_VERSIONS')
-    previous,target=files(DIRECT,FILES),files(BROWSE,FILES)
-    rev=BROWSE
+    previous,target=files(DIRECT,FILES),files(LEGAL,FILES)
+    rev=LEGAL
     action=''
     if current==target:
-        print('BROWSE_INSTALLED')
+        print('LEGAL_INSTALLED')
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
         action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to DIRECT: ')
         if action=='WEB':return probe(m)
         if action!='RESTORE':return
         rev,target=DIRECT,previous
-    else:check(current in (previous,files(LINE,FILES)),'DIRECT_VERSION_REVIEW')
+    else:check(current in (previous,files(LINE,FILES),files(BROWSE,FILES)),'DIRECT_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==BROWSE:
-        action=confirm('When idle only. Paid web search and optional carrier speech. Type BROWSE to install, or WEB to install and run one paid public test: ')
-        if action not in ('BROWSE','WEB'):
+    if rev==LEGAL:
+        action=confirm('When idle only. Paid web search and optional carrier speech. Type LEGAL to install, or WEB to install and run one paid public test: ')
+        if action not in ('LEGAL','WEB'):
             print('NO_SERVICE_CHANGE')
             return
     mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('BROWSE_INSTALLED_ROUTING_UNCHANGED' if rev==BROWSE else 'DIRECT_RESTORED_ROUTING_UNCHANGED',flush=True)
+    print('LEGAL_INSTALLED_ROUTING_UNCHANGED' if rev==LEGAL else 'DIRECT_RESTORED_ROUTING_UNCHANGED',flush=True)
     if action=='WEB':probe(m)
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
