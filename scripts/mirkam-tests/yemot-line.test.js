@@ -229,7 +229,7 @@ test('member menu authenticates concurrent users independently and exposes only 
   const a=await login(f,'first'),b=await login({...f,...other},'second');
   assert.match(a.menu,/טוב שאתם כאן/);
   assert.match(b.menu,/טוב שאתם כאן/);
-  assert.doesNotMatch(a.menu,/מוקלטים|שנייה|בדיקת הקו/);
+  assert.doesNotMatch(a.menu,/מוקלט|שנייה|בדיקת הקו/);
   await a.press('5');await b.press('5');
   assert.match(await a.press('2'),/תקופת ניסיון/);
   assert.match(await b.press('2'),/ללא חיוב/);
@@ -604,7 +604,8 @@ test('pilot supports assisted petitions and new chat, while keeping delivery dis
   assert.match(await press('1'),/אין אנשי קשר מאושרים/);
   await press('8');await press('3');
   const opening=await press('1');
-  assert.match(opening,/מוקלטים.*להקלטה/);
+  assert.match(opening,/מוקלט ונשמר לארבעה חודשים.*להקלטה/);
+  assert.doesNotMatch(opening,/ימות המשיח|בעלת המערכת|עותק|OpenAI|API/);
   assert.doesNotMatch(opening,/בדיקה|ניסיון|דוגמה|כבויה|תפריט מידע/);
   assert.match(await press('1'),/,record,\/98,/);
 });
@@ -623,7 +624,7 @@ test('a different authenticated user cannot open the audio pilot by pressing hid
   for(const entry of [f.user.code,f.pin,'1','1','8','2','1','8','3','1']){
     form.set(field(response),entry);
     response=await call();
-    assert.doesNotMatch(response,/מוקלטים|,record,|hangup/);
+    assert.doesNotMatch(response,/מוקלט|,record,|hangup/);
   }
   assert.match(response,/עדיין לא זמינה/);
   assert.equal(f.store.list('conversation').length,0);
@@ -682,7 +683,7 @@ test('guest help before authentication preserves login and never grants access',
   }
   assert.match(await press(f.user.code),/הקוד האישי/);
   assert.match(await press(f.pin),/טוב שאתם כאן/);
-  assert.doesNotMatch(prompt,/בדיקה|ניסיון|מוקלטים/);
+  assert.doesNotMatch(prompt,/בדיקה|ניסיון|מוקלט/);
 });
 
 test('a full user code starting with nine is never interpreted as guest help',async t=>{
@@ -821,7 +822,7 @@ test('member chat automatically records the next turn, preserves context and exi
   const history=[];
   f.service.providers.chat=async input=>{history.push(input);return 'תשובה '+history.length+' &go_to_folder=/0';};
   await press('3');
-  assert.match(await press('1'),/מוקלטים.*חזרה לתפריט.*להקלטה/);
+  assert.match(await press('1'),/מוקלט.*חזרה לתפריט.*להקלטה/);
   let next=await press('1');
   const files=new Set();
   for(let i=1;i<=3;i++){
@@ -830,7 +831,7 @@ test('member chat automatically records the next turn, preserves context and exi
     next=await press('ivr2:/98/'+file+'.wav');
     if(i<3){
       assert.match(next,new RegExp('תשובה '+i));
-      assert.doesNotMatch(next,/להקלטה הקישו|מוקלטים|&|=go_to_folder/);
+      assert.doesNotMatch(next,/להקלטה הקישו|מוקלט|&|=go_to_folder/);
       assert.equal(await call(),next);
     }
   }
@@ -842,6 +843,7 @@ test('member chat automatically records the next turn, preserves context and exi
   await press('3');await press('2');
   const resume=await press('1');
   assert.match(resume,/להקלטה הקישו אחת/);
+  assert.doesNotMatch(resume,/מוקלט|חודשים|ימות המשיח/);
   assert.doesNotMatch(resume,/,record,/);
 });
 test('a fast chat answer skips waiting and reports only numeric timings',async t=>{
@@ -883,4 +885,14 @@ test('repeated missing chat recording offers retry and a working menu without st
   assert.match(await call(),/לניסיון נוסף/);
   assert.match(await press('8'),/כותבים עתירה/);
   assert.equal(f.store.list('voice-job').length,0);
+});
+for(const [branch,key] of [['3','1'],['4','1'],['5','3']])test('short disclosure once before first recording in '+branch,async t=>{
+  const {press}=await pilotMail(t);
+  await press(branch);
+  let output=await press(key);
+  if(branch==='4')output=await press('1');
+  assert.match(output,/הדיבור מוקלט ונשמר לארבעה חודשים.*להקלטה/);
+  assert.doesNotMatch(output,/ימות המשיח|בעלת המערכת|עותק|OpenAI|API|,record,/);
+  await press('8');await press('3');
+  assert.doesNotMatch(await press('1'),/מוקלט|חודשים|ימות המשיח/);
 });
