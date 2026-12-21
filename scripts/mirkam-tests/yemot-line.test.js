@@ -964,3 +964,21 @@ test('named recording mode rejects duplicate or invalid titles without overwriti
   assert.match(out,/נשמרה בשם לימוד עברית/);
   assert.deepEqual(f.store.list('conversation',f.user.id).map(x=>x.name).sort(),['לימוד','לימוד עברית']);
 });
+test('caller hears caution before approving their own unverified legal reference',async t=>{
+  const f=setup(t);
+  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  f.service.setDestination({name:'מחוזי לדוגמה',prisons:['בדיקה'],email:'court@example.test',verifiedSource:'מקור לבדיקה'},'owner');
+  const {press,settle}=await memberFlow(t,f);
+  const {liveProviders}=await import('../../src/mirkam/providers.js');
+  f.service.providers.coach=liveProviders().coach;
+  for(const key of ['1','1','1','1'])await press(key);
+  f.service.providers.transcribe=async()=> 'לפי סעיף 999 יש לי זכות';
+  const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+  await press('ivr2:/98/'+file+'.wav');
+  const out=await settle();
+  assert.match(out,/ההפניה המשפטית לא נבדקה.*999.*לאישור/);
+  const [d]=f.store.list('draft',f.user.id);
+  assert.equal(d.pending.aiProposal,false);
+  assert.equal(d.answers.subject,undefined);
+  assert.equal(d.pending.text,d.pending.original);
+});
