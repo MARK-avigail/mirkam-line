@@ -41,3 +41,31 @@ for(const mode of ['paid','wrong user','changed','no call','already created','er
   assert.equal(s.get('user',u.id).trialUntil,u.trialUntil);
   assert.equal(s.list('pilot-extension').length,0);
 });
+for(const mode of ['success','paid','consent','active','different expiry','rollback','wrong confirmation','changed','repeat'])test('pilot week '+mode,t=>{
+  const {s,m,u,env}=setup(t);
+  const other=s.create('user','users',{code:'000002',active:true,membership:'trial',trialUntil:u.trialUntil});
+  s.create('pilot-extension',u.id,{id:u.id,trialUntil:u.trialUntil+(mode==='different expiry'?1:0)});
+  s.remove('call','YM01');
+  const prior=inspectPilot(s,env);
+  if(mode==='paid')s.create('payment',u.id,{});
+  if(mode==='consent')s.put('user',{...u,renewalConsent:true});
+  if(mode==='active')s.put('user',{...u,trialUntil:Date.now()+50000});
+  if(mode==='rollback')s.audit=()=>{throw Error('rollback');};
+  if(mode==='changed')s.put('user',{...u,active:false});
+  if(mode==='repeat')s.create('pilot-week',u.id,{id:u.id});
+  const before=s.get('user',u.id);
+  if(mode==='success'){
+    const now=Date.now();
+    extend(s,env,prior,'TEST7');
+    assert.ok(m.newConversation(u.id,'example').id);
+    assert.ok(s.get('user',u.id).trialUntil>=now+7*86400000);
+    assert.equal(s.list('audit').length,1);
+    assert.equal(s.list('payment').length,0);
+    assert.throws(()=>extend(s,env,prior,'TEST7'));
+  }else{
+    assert.throws(()=>extend(s,env,prior,mode==='wrong confirmation'?'TEST24':'TEST7'));
+    assert.deepEqual(s.get('user',u.id),before);
+    assert.equal(s.list('pilot-week').length,mode==='repeat'?1:0);
+  }
+  assert.deepEqual(s.get('user',other.id),other);
+});
