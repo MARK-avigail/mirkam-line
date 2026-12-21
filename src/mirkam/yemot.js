@@ -14,13 +14,13 @@ function reply(res, status, message = '') {
   res.end(message);
 }
 
-async function form(req) {
+async function form(req,limit=maxBody) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > maxBody) {
+    if (size > limit) {
       req.resume();
       return null;
     }
@@ -48,7 +48,8 @@ export async function yemotIncoming(req, res, pilot, line=false) {
 
   let params;
   try {
-    params = await form(req);
+    // The carrier resends earlier fields including URL-encoded Hebrew transcripts.
+    params = await form(req,member ? 128*1024 : maxBody);
   } catch {
     return reply(res, 400);
   }
