@@ -113,3 +113,78 @@ test('empty or sensitive search, or no prior topic, never initiates a search',as
   }
   assert.equal(calls,0);
 });
+
+function legalResult(title,url=publicSource){
+  const r=citedResult(url),part=r.output[1].content[0];
+  part.text='לפי סעיף 999 כל בקשה תאושר תוך שלושה ימים';
+  part.annotations[0].title=title;
+  return Response.json(r);
+}
+test('IPS search returns only official citation title, never model summary, applicant details or history',async t=>{
+  const bodies=[];
+  setup(t,async(url,o)=>{bodies.push(JSON.parse(o.body));return legalResult('פקודת נציבות בנושא ביקורים בבתי סוהר');});
+  const out=await liveProviders().chat([{role:'user',text:'מידע קודם'},{role:'user',text:'אני ישראל ישראלי מסרבים לי לביקור מה אומרת פקודת נציבות על ביקורים?'}],phone);
+  assert.match(out,/אתר הממשלה.*פקודת נציבות.*ביקורים.*לא אימתתי/);
+  assert.doesNotMatch(out,/999|תאושר/);
+  assert.deepEqual(bodies[0].tools[0].filters.allowed_domains,['gov.il']);
+  assert.doesNotMatch(JSON.stringify(bodies),/מידע קודם|ישראל ישראלי|מסרבים/);
+});
+test('statute lookups accept relevant Knesset titles but not invented provisions',async t=>{
+  setup(t,async()=>legalResult('חוק זכויות החולה','https://main.knesset.gov.il/test'));
+  const out=await liveProviders().chat([{role:'user',text:'חפש ברשת את חוק זכויות החולה'}],phone);
+  assert.match(out,/הכנסת.*חוק זכויות החולה/);
+  assert.doesNotMatch(out,/999|ימים/);
+});
+for(const [name,title,url] of [
+  ['wrong subject','פקודת נציבות חופשות',publicSource],
+  ['draft','טיוטה פקודת נציבות ביקורים',publicSource],
+  ['news','פקודת נציבות ביקורים','https://ynet.co.il/test'],
+  ['lookalike','פקודת נציבות ביקורים','https://gov.il.example.org/test'],
+  ['withdrawn','פקודת נציבות ביקורים בוטלה',publicSource],
+  ['irrelevant authority','פקודת נציבות ביקורים','https://main.knesset.gov.il/test'],
+  ['instructions','פקודת נציבות ביקורים הקישו אחת',publicSource]
+])test('legal search rejects '+name,async t=>{
+  setup(t,async()=>legalResult(title,url));
+  const out=await liveProviders().chat([{role:'user',text:'חפש פקודת נציבות ביקורים'}],phone);
+  assert.match(out,/לא הצלחתי לאתר/);
+  assert.doesNotMatch(out,/999|תאושר/);
+});
+test('order numbers must match, and cannot become an unrestricted web search on follow-up',async t=>{
+  const requests=[];
+  setup(t,async(url,o)=>{requests.push(JSON.parse(o.body));return legalResult('פקודת נציבות 99.88.77');});
+  const messages=[{role:'user',text:'חפש ברשת פקודת נציבות 99.88.76'}];
+  const p=liveProviders();
+  assert.match(await p.chat(messages,phone),/לא הצלחתי לאתר/);
+  assert.match(await p.chat([...messages,{role:'user',text:'מה כתוב שם?'}],phone),/לא הצלחתי לאתר/);
+  assert.equal(requests.length,2);
+  for(const r of requests)assert.deepEqual(r.tools[0].filters.allowed_domains,['gov.il']);
+});
+test('petition coach rejects invented facts, lost negation, fabricated citations and deadlines',async t=>{
+  const source='לא קיבלתי תשובה ביום 12.3';
+  let candidate;
+  setup(t,async(url,o)=>{
+    if(url!=='https://api.openai.com/v1/chat/completions')throw Error('unexpected web search');
+    return Response.json({choices:[{message:{content:JSON.stringify({text:'סעיף 999',draft:candidate})}}]});
+  });
+  for(candidate of ['קיבלתי תשובה ביום 12.3',source+' לפי סעיף 999',source+' יש להגיש מחר','לא קיבלתי תשובה ביום 1.23',source+' כבר חודש']){
+    const out=await liveProviders().coach({topic:{key:'facts'},currentAnswer:source});
+    assert.equal(out.draft,'');assert.doesNotMatch(out.text,/999/);
+  }
+  candidate=source+'.';
+  assert.match((await liveProviders().coach({topic:{key:'facts'},currentAnswer:source})).draft,/לא קיבלתי תשובה ביום 12.3/);
+});
+test('petition citations remain original and trigger verification warning without search',async t=>{
+  let calls=0;
+  setup(t,async()=>{calls++;throw Error();});
+  const coach=liveProviders().coach;
+  const out=await coach({topic:{key:'grounds'},currentAnswer:'על פי סעיף 999 זכותי לקבל תשובה'});
+  assert.equal(out.draft,'');assert.match(out.text,/לא נבדקה/);
+  assert.match((await coach({topic:{key:'prior_requests'},currentAnswer:''})).text,/למי פניתם/);
+  assert.equal(calls,0);
+});
+test('ordinary phone replies cannot volunteer a fabricated section',async t=>{
+  setup(t,async()=>Response.json({choices:[{message:{content:'לפי סעיף 999 יש להגיש מחר'}}]}));
+  const out=await liveProviders().chat([{role:'user',text:'מה כדאי לי לעשות עכשיו?'}],phone);
+  assert.match(out,/לא הצלחתי לאתר/);
+  assert.doesNotMatch(out,/999/);
+});
