@@ -160,8 +160,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   }
   function waiting(s,mode){
     s.mode=mode;s.field=field();s.n=1;
-    // A noop message collects cancellation or the timeout without synthesizing filler.
-    s.out=(s.followChat?'read=noop-w=':'read=t-רק רגע=')+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
+    // Use the same playable read format as TALK. A standalone noop may not
+    // produce a timeout field on the carrier. Never reuse the recording field.
+    const prompt=s.followChat?(s.polls++===0?'אני איתך':'לחזרה לתפריט הקישו שמונה'):'רק רגע';
+    s.out='read=t-'+prompt+'='+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
     return s.out;
   }
   function startAudio(s,c,prompt){
@@ -176,7 +178,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   }
   async function advance(s,value){
     // Count the file download against this callback's waiting budget.
-    const deadline=performance.now()+(s.followChat?2500:2200);
+    const deadline=performance.now()+2200;
     let c=call(s.id);
     const user=requireUser(s,c);
     let data={CallSid:s.id},suffix='';
@@ -194,6 +196,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(s.mode==='audio'){
         if(![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
         // Keep a single download across callbacks, even if the carrier is slow.
+        s.polls=0;
         const timing=s.timing=s.member&&c.phase==='chat'?{start:performance.now()}:null;
         s.loading=getAudio(s.path,a.token).then(wav=>{
           if(timing)timing.downloaded=performance.now();
@@ -395,10 +398,27 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     try {requireUser(s,call(sid));} catch {close(s);return stop;}
     if(s.pending)return s.pending;
     const values=s.field?form.getAll(s.field):[];
+    // A missing callback field is safe to interpret as a poll only for
+    // authenticated chat in flight. Never infer a digit, audio path or approval.
+    if(!values.length&&s.member&&s.followChat&&canRecord(s)&&
+       ((s.mode==='waiting'&&s.work)||(s.mode==='downloading'&&s.loading))){
+      values.push('WAIT');
+      console.info('LINE_CHAT_WAIT_FIELD_MISSING');
+    }
     // Allow two transport retries per question. A repeated root callback
     // without an answer must not replay a login or menu prompt forever.
     if(s.field&&!values.length){
-      if(s.replays>=2){close(s);return stop;}
+      if(s.replays>=2){
+        if(s.member&&s.followChat&&s.mode==='audio'&&canRecord(s)){
+          const c=call(sid);
+          if(c.phase==='chat'&&c.conversationId===s.followChat&&c.inputNonce&&c.recordNonce===s.nonce){
+            s.replays=0;s.nonce=c.inputNonce;
+            console.info('LINE_CHAT_AUDIO_RETRY');
+            return ask(s,'לא התקבל דיבור, לניסיון נוסף הקישו אחת, לתפריט שמונה','record-choice');
+          }
+        }
+        close(s);return stop;
+      }
       s.replays++;
       return s.out;
     }
