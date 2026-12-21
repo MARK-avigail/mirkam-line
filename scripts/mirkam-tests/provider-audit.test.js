@@ -86,3 +86,30 @@ test('unverified public office and generic challenge never use a guess',async t=
   assert.match(await p.chat([{role:'user',text:'שאלה אחרת'},{role:'assistant',text:'תגובה'},{role:'user',text:'זה לא נכון'}],phone),/אל תסתמך/);
   assert.equal(requests,0);
 });
+test('free phone search uses only the public query, gives sources and can request more',async t=>{
+  const requests=[];
+  setup(t,async(url,o)=>{
+    requests.push([url,JSON.parse(o.body)]);
+    const result=citedResult('https://www.nasa.gov/example');
+    result.output[1].content[0].text='הירח מקיף את כדור הארץ.';
+    return Response.json(result);
+  });
+  const p=liveProviders();
+  const history=[{role:'user',text:'מידע פרטי'},{role:'assistant',text:'פרטים קודמים'},
+    {role:'user',text:'ליין, חפש לי ברשת איך הירח מקיף את כדור הארץ'}];
+  const answer=await p.chat(history,phone);
+  assert.match(answer,/nasa נקודה gov.*הירח/);
+  assert.equal(requests[0][1].input,'איך הירח מקיף את כדור הארץ');
+  assert.equal(requests[0][1].tools[0].filters,undefined);
+  await p.chat([...history,{role:'assistant',text:answer},{role:'user',text:'עוד תוצאות'}],phone);
+  assert.match(requests[1][1].input,/מקורות נוספים.*הירח/);
+  assert.doesNotMatch(JSON.stringify(requests),/מידע פרטי|פרטים קודמים/);
+});
+test('empty or sensitive search, or no prior topic, never initiates a search',async t=>{
+  let calls=0;setup(t,async()=>{calls++;throw Error();});
+  for(const phrase of ['חפש ברשת','חפש בגוגל מספר תיק 12345','חפש באינטרנט 050-000-0000','תבדוק לי ברשת user@example.com','עוד תוצאות']){
+    const r=await liveProviders().chat([{role:'user',text:phrase}],phone);
+    assert.match(r,/פרטי|אמרו חפש/);
+  }
+  assert.equal(calls,0);
+});
