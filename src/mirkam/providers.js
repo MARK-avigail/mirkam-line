@@ -66,6 +66,86 @@ function citationHost(url,sites){
     return sites.find(site=>u.hostname===site||u.hostname.endsWith('.'+site));
   }catch{return;}
 }
+// Legal lookups locate primary documents. Do not read generated legal claims as source text.
+const legalReference=/(?:סעיף|סעיפי|פקודת |פקודות |צו נציבות|תקנה |תקנות |פסק דין|פסיקה|בג["״]?ץ|רע["״]?ב|לפי החוק|מועד ההגשה|חובה להגיש|חוק [א-ת])/u;
+const legalMiss='לא הצלחתי לאתר מסמך רשמי מתאים. לא אוכל לאשר את מספר הסעיף או את תוכנו.';
+const legalHint='אמרו למשל חפש פקודת נציבות בנושא ביקורים, או חפש את חוק זכויות החולה. אין למסור פרטים אישיים.';
+const lawTerms=/(?:^|[\s,])(?:[ובכלהמש]{0,3})(?:חוק(?:י|ים|ית|יות)?|תקנ(?:ה|ות)|סעיפי?|סעיף|פקוד(?:ה|ת|ות)|נציבות|פסיקה|פסקי? דין|בג["״]?ץ|רע["״]?ב|עתיר(?:ה|ת|ות)|תקדים|דיני|משפטי(?:ת|ים)?|זכויות|ערר|ערעור)(?:[\s.,?!:״"']|$)|שב["״]?ס|בית המשפט|בתי המשפט|מותר (?:להם|לסוהר)|מועד (?:ההגשה|להגשה)|נוהלי? בתי הסוהר/u;
+const orderTerms=/נציבות|פקוד(?:ה|ת|ות)\s+(?:ה?נציב|שב["״]?ס)|נהלי? שב["״]?ס/u;
+const lawTopics=[
+  ['ביקורים',/ביקור|מבקר/],['חופשות',/חופש(?:ה|ות|ת)/],['התייחדות',/התייחד/],
+  ['טלפון',/טלפו|שיחות/],['טיפול רפואי',/רפוא|רופא/],['הפרדה',/הפרדה/],
+  ['התכתבות',/דואר|התכתב|מכתבים/],['חינוך',/חינוך|לימוד/],['עבודה',/עבוד|תעסוקה/],
+  ['עתירות אסירים',/עתיר/],['שחרור על תנאי',/שחרור על תנאי|ועדת שחרורים/],
+  ['ייצוג עורך דין',/עורך דין|עורכי דין/],['משמעת',/משמעת/],['מזון',/אוכל|מזון/]
+];
+const legalHosts=['www.gov.il','gov.il','main.knesset.gov.il','fs.knesset.gov.il','www.knesset.gov.il','knesset.gov.il','supremedecisions.court.gov.il','supreme.court.gov.il'];
+function normLaw(s){return s.replace(/[\u0591-\u05c7"'״׳]/gu,'').replace(/\s+/gu,' ').trim();}
+function legalTopic(raw){
+  const text=normLaw(raw);
+  const order=orderTerms.test(text)||/פקוד(?:ה|ת|ות) שירות בתי הסוהר/u.test(text);
+  const number=text.match(/(?:^|\D)(\d{2}[. -]\d{2}[. -]\d{2})(?!\d)/u)?.[1]?.replace(/[ -]/g,'.');
+  const name=text.match(/(?:^|\s)(?:[הבלו]{0,2})((?:חוק|תקנות|פקודת) [א-ת ]{2,85})/u)?.[1]?.split(/ (?:אומר|קובע|לפי|בנוגע|לגבי|האם|סעיף|על פי|שלי|בנושא|בעניין|היום|כולל|ומה|ומהו|המעודכן|העדכני)(?: |$)/u)[0]?.trim();
+  const subject=lawTopics.find(([,match])=>match.test(text));
+  const explicit=/^(?:ליין[, ]+)?(?:ת?חפש[י]?|חיפוש|בדוק|תבדוק|תמצא|תמצאי|מצא|חפשי)(?:\s|,)/u.test(text);
+  const exactName=!order&&name&&publicQuery(name)&&!/(?:שלי|שמי|עצור|אני |שמספרו|אסיר מספר)/u.test(name)&&
+    (explicit||['חוק זכויות החולה','חוק העונשין','פקודת בתי הסוהר','חוק חופש המידע','חוק יסוד','חוק שחרור על תנאי ממאסר','חוק הסיוע המשפטי'].includes(name))?name:null;
+  if(!number&&!exactName&&!subject)return null;
+  if(!order&&!exactName&&(!lawTerms.test(text)||!subject))return null;
+  const needle=order&&number?number:exactName||subject?.[0];
+  if(!needle)return null;
+  const kind=order?'פקודת נציבות שירות בתי הסוהר':exactName?'חקיקה ישראלית':'חקיקה ותקנות בישראל בנושא';
+  return {question:'אתר את המסמך הרשמי העדכני עצמו בלבד. '+kind+' '+needle+'. ציין רק כותרת ומקור. בלי פרשנות או הצעות חוק.',
+    sites:order?['gov.il']:['gov.il','knesset.gov.il','court.gov.il'],legal:{order,number:order?number:null,exactName,subject:subject?.[1]}};
+}
+function legalTitle(topic,refs){
+  const {order,number,exactName,subject}=topic.legal;
+  for(const ref of refs){
+    const url=new URL(ref.url);
+    if(!legalHosts.includes(url.hostname)||url.pathname==='/'||/(?:proposal|billproposal|draft|memorandum)/i.test(url.pathname))continue;
+    const title=normLaw(String(ref.title||'')).replace(/[^א-ת0-9 .,:()–-]/gu,' ').replace(/\s+/gu,' ').trim();
+    if(!title||title.length>185||/הקישו|התקשרו|לחצו|דלגו|חייגו|סיסמה|קוד אישי|חובה עליך/u.test(title)||/הצעת חוק|טיוטה|מבוטל|בוטל|ארכיון|תזכיר|פרוטוקול|הודעה לעיתונות|שאילתה|דברי הסבר|לקריאה ראשונה|לא בתוקף|היסטורי|תוצאות חיפוש|ועדת הכנסת/u.test(title))continue;
+    if(order){
+      if(!['www.gov.il','gov.il'].includes(url.hostname)||!/(?:פקוד(?:ת|ות) (?:ה?נציב|שבס)|\d\d[.-]\d\d[.-]\d\d)/u.test(title))continue;
+      if(number&&!title.replace(/(\d)[- ](?=\d)/gu,'$1.').includes(number))continue;
+    }else if(!/(?:חוק |תקנות |פקודת )/u.test(title))continue;
+    if(exactName&&!title.includes(exactName))continue;
+    if(subject&&!exactName&&!subject.test(title))continue;
+    if(!subject&&!exactName&&!number)continue;
+    const site=url.hostname.endsWith('knesset.gov.il')?'הכנסת':url.hostname.endsWith('court.gov.il')?'הרשות השופטת':'הממשלה';
+    return 'נמצא באתר '+site+' מסמך בשם '+title+'. זוהי הפניה בלבד. לא אימתתי את הנוסח שבתוקף או את תחולתו על המקרה שלך.';
+  }
+  return legalMiss;
+}
+const questions={
+  subject:'מהי ההחלטה שתרצו לשנות? נסחו את הנושא במשפט אחד.',
+  relief:'מה בדיוק תרצו שבית המשפט יורה לעשות? ציינו פעולה ברורה.',
+  decision:'מי קיבל את ההחלטה, מה נאמר לכם ואיך נמסרה התשובה?',
+  decision_date:'מסרו רק תאריך שידוע לכם. אם אינכם יודעים, אפשר לדלג.',
+  facts:'ספרו לפי סדר הזמן מה קרה, היכן ומי היה נוכח. הבחינו בין מה שראיתם למה שנמסר לכם.',
+  prior_requests:'למי פניתם, מתי, ומה הייתה התשובה? אם לא התקבל מענה, ציינו זאת.',
+  prior_petition:'אם כבר פניתם לבית המשפט באותו עניין, מה השתנה מאז?',
+  grounds:'הסבירו מה לדעתכם לא תקין בהחלטה ואיך נפגעתם. אל תנחשו מספר סעיף.',
+  urgency:'איזה נזק עלול להיגרם מהמתנה? מסרו מועד רק אם הוא ידוע.',
+  annexes:'אילו מסמכים תומכים בתיאור? ציינו רק מסמכים שבידיכם.'
+};
+async function petitionCoach(context){
+  const original=String(context.currentAnswer||'').trim();
+  const help=questions[context.topic?.key]||'תארו במילים שלכם רק את מה שידוע לכם.';
+  if(!original)return {text:help,draft:''};
+  if(legalReference.test(normLaw(original))||orderTerms.test(normLaw(original)))return {text:'ההפניה המשפטית שמסרתם לא נבדקה. ודאו את המקור לפני אישור הנוסח.',draft:''};
+  if(context.topic?.date)return {text:help,draft:''};
+  const proposal=await ai([{role:'system',content:RULES+' החזר JSON עם draft בלבד. פסק את הטקסט לקריאה נוחה במשפטים קצרים. אל תשנה מילים או את סדרן. אין להוסיף חוק, סעיף, עובדה, מסקנה או המלצה.'},
+    {role:'user',content:original}],true);
+  const draft=typeof proposal?.draft==='string'?proposal.draft.trim():'';
+  // Keep even negations, quantities, dates and names in their original order.
+  const words=t=>t.replace(/[,.;:](?=\s|$)/gu,'').replace(/\s+/gu,' ').trim();
+  if(!draft||draft.length>5000||words(draft)!==words(original)||legalReference.test(draft))
+    return {text:help,draft:''};
+  const lead={grounds:'לטענתי, ',facts:'להלן תיאור העובדות כפי שהן ידועות לי. '}[context.topic?.key];
+  const result=lead&&!draft.startsWith(lead)&&draft.length+lead.length<=5000?lead+draft:draft;
+  return {text:help,draft:result===original?'':result};
+}
 async function currentAnswer(topic,today){
   if(!process.env.OPENAI_API_KEY)return noCheck;
   try{
@@ -92,7 +172,9 @@ async function currentAnswer(topic,today){
     if(refs.some(a=>!found.has(a.url)))return noCheck;
     const sources=refs.map(a=>citationHost(a.url,topic.sites));
     if(sources.some(h=>!h))return noCheck;
+    if(topic.legal)return legalTitle(topic,refs);
     const answer=text.replace(/\[([^\]]*)\]\(https?:\/\/[^)]+\)/gu,' ').replace(/\(\s*\)|【[^】]*】|[*#]/gu,' ').replace(/\s+/g,' ').trim();
+    if(legalReference.test(answer))return legalMiss;
     if(!/[א-ת]/.test(answer)||answer.length>480||/https?:|www\.|@|\[|\]/iu.test(answer))return noCheck;
     if(topic.role&&!answer.replace(/["״]/g,'').includes(topic.role)&&!(topic.role==='ראש הממשלה'&&answer.includes('ראש ממשלת ישראל')))return noCheck;
     return 'לפי '+[...new Set(sources.map(h=>labels[h]||(h==='whitehouse.gov'?'אתר הבית הלבן':h.replaceAll('.',' נקודה '))))].join(' וגם ')+', '+answer;
@@ -114,6 +196,16 @@ async function telephoneAnswer(messages){
   const dispute=/את[ה]? טוע[הים]|טעית|אתה בטוח|^בטוח[?! .]*$|לא נכון|תבדוק שוב|תבדקי שוב|אתה ממציא|המקור שלך|מאיפה אתה יודע|תאמת|שגוי|חרטט/u.test(last);
   const prior=messages.slice(0,-1).filter(m=>m.role==='user').reverse();
   const query=searchPhrase(last);
+  const legalRequest=lawTerms.test(normLaw(last))||orderTerms.test(normLaw(last))||/זכויותי|הגשת עתירה|זכאי ל|זכאות ל|מותר לשלול|אסור לשלול/u.test(last);
+  const legalFollowup=(dispute||/^(?:ומתי|אז |האם|ומה|מה זה אומר|מה כתוב|תקריא|כמה זמן|מה המקור|איפה|עוד תוצאות|למה|מה מותר|ומה הדין|תסביר|איך זה|איך אני|הוא בתוקף|מה המספר)/u.test(last))&&
+    prior.slice(0,2).some(m=>lawTerms.test(normLaw(m.text))||orderTerms.test(normLaw(m.text)));
+  if(legalRequest||legalFollowup){
+    if(query!==null&&!publicQuery(query)&&!/^פקודת (?:ה?נציבות|ה?נציב|שבס) (?:מספר )?\d{2}[ .-]\d{2}[ .-]\d{2}[?.]?$/u.test(normLaw(query)))return legalHint;
+    const legal=legalTopic(last)||(!legalRequest&&legalFollowup?legalTopic(prior.find(m=>lawTerms.test(normLaw(m.text)))?.text||''):null);
+    if(!legal)return legalMiss+' '+legalHint;
+    const result=await currentAnswer(legal,today);
+    return (dispute?'אל תסתמך על התשובה הקודמת. ':'')+(result===noCheck?legalMiss:result);
+  }
   if(query!==null){
     if(!query)return 'מה לחפש? אמרו חפש ברשת ואז את הנושא, בלי פרטים אישיים.';
     if(!publicQuery(query))return 'כדי לשמור על פרטיותכם, נסחו חיפוש קצר על נושא ציבורי בלבד, בלי קודים או פרטים אישיים.';
@@ -124,6 +216,7 @@ async function telephoneAnswer(messages){
     const previous=prior.find(m=>searchPhrase(m.text)!==null);
     const q=previous&&searchPhrase(previous.text);
     if(!q||!publicQuery(q))return 'אמרו חפש ברשת ואז את הנושא.';
+    if(lawTerms.test(normLaw(q))||orderTerms.test(normLaw(q)))return legalHint;
     const base=topicOf(q)||{question:q};
     return currentAnswer({...base,question:'חפש מקורות נוספים מזווית אחרת והצג שתי תוצאות קצרות על הנושא הבא. '+base.question},today);
   }
@@ -155,13 +248,14 @@ export function liveProviders(){
     supports:channel=>channel==='email'?smtp():channel==='fax'?fax.configured():false,
     validateDelivery:({channel,target,attachments})=>{if(channel==='fax')fax.validate(target,attachments);else if(channel!=='email')throw Error('יש לשלוח בכל ערוץ בנפרד.');},
     faxStatus:id=>fax.status(id),
-    coach:async context=>ai([{role:'system',content:RULES+' התמקד בשאלה topic בלבד. החזר JSON עם text (תגובה/הסבר/הבהרה קצרה) ו־draft (נוסח ערוך של currentAnswer בלבד, או מחרוזת ריקה). הצעה חייבת אישור. אל תוסיף עובדות בניסוח.'},{role:'user',content:JSON.stringify(context)}],true),
+    coach:petitionCoach,
     chat:async (messages,options={})=>{
       if(options.channel==='telephone'){
         const checked=await telephoneAnswer(messages);
         if(checked!==null)return checked;
       }
-      return ai([{role:'system',content:RULES+' בשיחה חופשית אפשר לעזור בכל נושא, לא רק בנושאים משפטיים. התאם את התשובה לבקשה ולהקשר.'+(options.channel==='telephone'?' זו שיחת טלפון. התמלול עשוי לשבש שמות. בקש הבהרה אם יש ספק. אין לך אימות חי במסלול זה. לגבי חדשות, בעלי תפקידים, שינויי חוק וכל מידע תלוי זמן אמור שאינך יכול לאמת. אל תבחר בין אפשרויות רק כי הוצעו. תשובה קודמת אינה ראיה. אל תפתח במילים אני איתך. פתח בתשובה ישירה במשפט קצר וטבעי, בלי לחזור על השאלה ובלי פתיח. לרוב די במשפט או שניים. הוסף פרטים כשמבקשים או כשהדיוק מחייב זאת, ללא כותרות, סימוני Markdown או רשימות ארוכות. אם צריך, שאל שאלה אחת והצע להרחיב בהמשך. שמור על חום ועניין.':'')},...messages.map(m=>({role:m.role,content:m.text}))],false,options);},
+      const reply=await ai([{role:'system',content:RULES+' בשיחה חופשית אפשר לעזור בכל נושא, לא רק בנושאים משפטיים. התאם את התשובה לבקשה ולהקשר.'+(options.channel==='telephone'?' זו שיחת טלפון. אין לצטט או להמציא מקורות משפטיים, הוראות שבס או מועדים להגשה. לשאלה משפטית ללא מקור אמור שלא הצלחת לאמת והצע לבקש חיפוש לפי שם המסמך. התמלול עשוי לשבש שמות. בקש הבהרה אם יש ספק. אין לך אימות חי במסלול זה. לגבי חדשות, בעלי תפקידים, שינויי חוק וכל מידע תלוי זמן אמור שאינך יכול לאמת. אל תבחר בין אפשרויות רק כי הוצעו. תשובה קודמת אינה ראיה. אל תפתח במילים אני איתך. פתח בתשובה ישירה במשפט קצר וטבעי, בלי לחזור על השאלה ובלי פתיח. לרוב די במשפט או שניים. הוסף פרטים כשמבקשים או כשהדיוק מחייב זאת, ללא כותרות, סימוני Markdown או רשימות ארוכות. אם צריך, שאל שאלה אחת והצע להרחיב בהמשך. שמור על חום ועניין.':'')},...messages.map(m=>({role:m.role,content:m.text}))],false,options);
+      return options.channel==='telephone'&&legalReference.test(reply)?legalMiss+' '+legalHint:reply;},
     transcribe:transcribeAudio,
     speak:async (text,options={})=>{
       if(!process.env.OPENAI_API_KEY)throw Error('שירות הקול לא הוגדר.');
