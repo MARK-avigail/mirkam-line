@@ -355,7 +355,7 @@ test('member hears only available choices with original numbering',async t=>{
   }
 });
 
-async function memberFlow(t,f,delivery=false,download){
+async function memberFlow(t,f,delivery=false,download,session='member-flow'){
   enableMemberMenu();
   process.env.YEMOT_LINE_AUDIO_DIR='/98';
   process.env.YEMOT_LINE_AUDIO_TOKEN='test-'+'z'.repeat(32);
@@ -364,7 +364,7 @@ async function memberFlow(t,f,delivery=false,download){
     const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);return wav;
   })});
   const form=new URLSearchParams();
-  const call=()=>line.handle('member-flow',form,true);
+  const call=()=>line.handle(session,form,true);
   let text=await call();
   const press=async digit=>{
     form.set(field(text),digit);
@@ -928,4 +928,39 @@ test('member form permits accumulated Hebrew turns but still bounds oversized su
   const old='שיחה קודמת '.repeat(300);
   assert.match(await f.post('longmember',{old}),/ברוכים הבאים/);
   await f.post('tooLarge',{old:old.repeat(12)},413);
+});
+test('spoken title survives another authenticated call, preserves history and stays out of the model',async t=>{
+  const f=setup(t);process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  const turns=[];
+  f.service.providers.chat=async messages=>{turns.push(messages);return 'תשובה טובה';};
+  const {press}=await memberFlow(t,f);
+  await press('3');await press('1');await press('2');
+  await press('איך אומרים בוקר טוב באנגלית');
+  assert.match(await press('קרא לשיחה הזאת לימודי אנגלית.'),/נשמרה בשם לימודי אנגלית/);
+  const [conv]=f.store.list('conversation',f.user.id);
+  assert.equal(conv.name,'לימודי אנגלית');assert.equal(turns.length,1);
+  assert.equal(conv.messages.length,2);
+  await press('חזרה לתפריט');
+  const {press:next}=await memberFlow(t,f,false,undefined,'second-call');
+  await next('3');assert.match(await next('2'),/לימודי אנגלית/);
+  await next('1');await next('2');await next('ומה עם לילה טוב');
+  assert.equal(turns[1].length,3);assert.equal(turns[1][0].text,'איך אומרים בוקר טוב באנגלית');
+  assert.equal(f.store.list('conversation',f.user.id).length,1);
+});
+test('named recording mode rejects duplicate or invalid titles without overwriting a saved chat',async t=>{
+  const {f,press,dictate}=await pilotMail(t);
+  f.service.newConversation(f.user.id,'לימוד');
+  await press('3');await press('1');
+  let out=await dictate('שמור בשם לימוד');
+  assert.match(out,/כבר יש לכם/);
+  async function speak(text){
+    f.service.providers.transcribe=async()=>text;
+    const file=out.match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+    out=await press('ivr2:/98/'+file+'.wav');
+  }
+  await speak('שמור בשם שם &go_to_folder=hangup');
+  assert.match(out,/בחרו שם קצר/);
+  await speak('שמור בשם לימוד עברית');
+  assert.match(out,/נשמרה בשם לימוד עברית/);
+  assert.deepEqual(f.store.list('conversation',f.user.id).map(x=>x.name).sort(),['לימוד','לימוד עברית']);
 });
