@@ -356,6 +356,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
                 return response;
               }
               return ask(s,[
+                'אפשר לומר חפש ברשת או שמור בשם',
                 ...(s.pilot?['לדיבור ללא סולמית הקישו שתיים, בסיום דבריכם פשוט עצרו']:[]),
                 'להקלטה הקישו אחת וסיימו בסולמית, ליציאה אמרו חזרה לתפריט, לתפריט שמונה'],'record-choice');
             }
