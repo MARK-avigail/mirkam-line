@@ -19,21 +19,23 @@ export function inspectPilot(store,env,now=Date.now()){
   }
   const stage=!recent?'NO_RECENT_LOGIN':recent.conversationId?'CONVERSATION_CREATED':recent.branch==='3'?'CHAT_MENU':'OTHER_MENU';
   const active=u.membership==='free'||u.trialUntil>now||u.paidUntil>now;
-  const eligible=stage==='CHAT_MENU'&&!active&&u.membership==='trial'&&!u.paidUntil&&!u.renewalConsent&&
+  const first=store.get('pilot-extension',u.id);
+  const eligible=!active&&u.membership==='trial'&&!u.paidUntil&&!u.renewalConsent&&
     Number.isSafeInteger(u.trialUntil)&&u.trialUntil>0&&
     !store.db.prepare("SELECT 1 FROM records WHERE kind='payment' AND owner=? LIMIT 1").get(u.id)&&
-    !store.get('pilot-extension',u.id);
-  return {stage,active,eligible,user:u};
+    !store.get('pilot-week',u.id)&&
+    (first ? first.owner===u.id&&first.trialUntil===u.trialUntil : stage==='CHAT_MENU');
+  return {stage,active,eligible,user:u,days:first?7:1};
 }
 export function extend(store,env,prior,confirmation){
-  check(confirmation==='TEST24'&&prior.eligible);
+  check(confirmation===(prior.days===7?'TEST7':'TEST24')&&prior.eligible);
   return store.atomic(()=>{
     const current=inspectPilot(store,env),u=current.user;
-    check(current.eligible&&u.id===prior.user.id&&u.revision===prior.user.revision);
-    const trialUntil=Date.now()+86400000;
-    store.create('pilot-extension',u.id,{id:u.id,previous:u.trialUntil,trialUntil});
+    check(current.eligible&&current.days===prior.days&&u.id===prior.user.id&&u.revision===prior.user.revision);
+    const trialUntil=Date.now()+current.days*86400000;
+    store.create(current.days===7?'pilot-week':'pilot-extension',u.id,{id:u.id,previous:u.trialUntil,trialUntil});
     store.put('user',{...u,trialUntil},u.revision);
-    store.audit('server-owner','pilot.test-trial-24h',u.id);
+    store.audit('server-owner',current.days===7?'pilot.test-trial-7d':'pilot.test-trial-24h',u.id);
     check(inspectPilot(store,env).active);
   });
 }
@@ -55,10 +57,10 @@ async function main(){
   if(!prior.eligible||!process.stdin.isTTY)return console.log('NO_CHANGE');
   const rl=createInterface({input:process.stdin,output:process.stdout});
   let answer;
-  try{answer=await rl.question('Owner only: extend this test account trial for 24h? Type TEST24 or Enter to skip: ');}finally{rl.close();}
-  if(answer!=='TEST24')return console.log('NO_CHANGE');
+  try{answer=await rl.question(prior.days===7?'Owner only: extend expired test account for 7 days? Type TEST7 or Enter to skip: ':'Owner only: extend this test account trial for 24h? Type TEST24 or Enter to skip: ');}finally{rl.close();}
+  if(answer!==(prior.days===7?'TEST7':'TEST24'))return console.log('NO_CHANGE');
   const write=open(false);
   try{extend(write,env,prior,answer);}finally{write.close();}
-  console.log('TEST_TRIAL_ACTIVE_24H_NO_ROUTING_CHANGE');
+  console.log(prior.days===7?'TEST_TRIAL_ACTIVE_7D_NO_ROUTING_CHANGE':'TEST_TRIAL_ACTIVE_24H_NO_ROUTING_CHANGE');
 }
 if(process.argv[1]==='pilot-chat')main().catch(()=>{console.log('PILOT_CHECK_UNCONFIRMED');process.exitCode=1;});
