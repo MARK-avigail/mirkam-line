@@ -527,8 +527,8 @@ test('slow reply opens only one fresh turn after processing',async t=>{
   await press('3');await press('1');
   const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
   const wait=await press('ivr2:/98/'+file+'.wav');
-  assert.match(wait,/^read=t-אני איתך=.*Ok,WAIT/);
-  assert.doesNotMatch(wait,/רק רגע|noop/);
+  assert.match(wait,/^read=t-לתפריט, שמונה=.*Ok,WAIT/);
+  assert.doesNotMatch(wait,/אני איתך|רק רגע|noop/);
   done('תשובה שהגיעה עכשיו');
   await new Promise(resolve=>setImmediate(resolve));
   const answer=await press('1');
@@ -660,7 +660,7 @@ for(const mode of ['late','cancel','failed'])test('recording download '+mode+' i
     assert.doesNotMatch(out,/private/);
     assert.match(await press('8'),/כותבים עתירה/);
   }else{
-    assert.match(out,/^read=t-אני איתך=.*Ok,WAIT/);
+    assert.match(out,/^read=t-לתפריט, שמונה=.*Ok,WAIT/);
     assert.doesNotMatch(out,/רק רגע/);
     if(mode==='cancel')assert.match(await press('8'),/כותבים עתירה/);
     const wav=Buffer.alloc(100);wav.write('RIFF');wav.write('WAVE',8);complete(wav);
@@ -822,7 +822,7 @@ test('member chat automatically records the next turn, preserves context and exi
   const history=[];
   f.service.providers.chat=async input=>{history.push(input);return 'תשובה '+history.length+' &go_to_folder=/0';};
   await press('3');
-  assert.match(await press('1'),/חזרה לתפריט.*להקלטה/);
+  assert.match(await press('1'),/להקלטה.*חזרה לתפריט/);
   let next=await press('1');
   const files=new Set();
   for(let i=1;i<=3;i++){
@@ -895,4 +895,37 @@ for(const [branch,key] of [['3','1'],['4','1'],['5','3']])test('explicit recordi
   assert.doesNotMatch(output,/מוקלט|חודשים|טיפול ובקרה|ימות המשיח|בעלת המערכת|עותק|OpenAI|API|,record,/);
   await press('8');await press('3');
   assert.doesNotMatch(await press('1'),/מוקלט|חודשים|ימות המשיח/);
+});
+test('pilot speech stops on silence and continues without a hash, no duplicate transcription',async t=>{
+  const f=setup(t);
+  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  const {press,call}=await memberFlow(t,f);
+  const turns=[];
+  f.service.providers.transcribe=async()=>assert.fail('no second transcription');
+  f.service.providers.chat=async history=>{turns.push(history.at(-1).text);return 'תשובה לשיחה';};
+  await press('3');assert.match(await press('1'),/ללא סולמית הקישו שתיים/);
+  assert.match(await press('2'),/,no,voice,,,,record,2,60$/);
+  const next=await press('שלום לך');
+  assert.match(next,/תשובה לשיחה.*voice,,,,record,2,60/);
+  assert.doesNotMatch(next,/אני איתך|סולמית|רק רגע/);
+  assert.equal(await call(),next);
+  assert.match(await press('עוד שאלה'),/תשובה לשיחה/);
+  assert.match(await press('חזרה לתפריט'),/כותבים עתירה/);
+  assert.deepEqual(turns,['שלום לך','עוד שאלה']);
+  assert.equal(f.store.list('audio',f.user.id).length,0);
+});
+test('empty speech and control digits do not become questions or confirmations',async t=>{
+  const f=setup(t);process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  const {press}=await memberFlow(t,f);
+  await press('3');await press('1');await press('2');
+  assert.match(await press(''),/לא זיהיתי דיבור/);
+  await press('2');assert.match(await press('Digits-1'),/לא זיהיתי דיבור/);
+  await press('2');assert.match(await press('Digits-8'),/כותבים עתירה/);
+  assert.equal(f.store.list('voice-job').length,0);
+});
+test('member form permits accumulated Hebrew turns but still bounds oversized submissions',async t=>{
+  const f=setup(t);enableMemberMenu();
+  const old='שיחה קודמת '.repeat(300);
+  assert.match(await f.post('longmember',{old}),/ברוכים הבאים/);
+  await f.post('tooLarge',{old:old.repeat(12)},413);
 });
