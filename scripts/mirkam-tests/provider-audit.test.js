@@ -188,3 +188,49 @@ test('ordinary phone replies cannot volunteer a fabricated section',async t=>{
   assert.match(out,/לא הצלחתי לאתר/);
   assert.doesNotMatch(out,/999/);
 });
+for(const text of ['איזה שיר חדש נועה קירל הוציאה?', 'מה האלבום האחרון של אדל?', 'מי ניצח אתמול במשחק של מכבי?', 'מה מזג האוויר בחיפה?', 'מה חדש בתחום החלל?']){
+  test('natural current question and related follow-up: '+text,async t=>{
+    const inputs=[];
+    setup(t,async(url,o)=>{
+      inputs.push([url,JSON.parse(o.body).input]);
+      const r=citedResult('https://www.example.org/story');
+      r.output[1].content[0].text='תשובה לבדיקה בלבד';
+      return Response.json(r);
+    });
+    const p=liveProviders(),history=[{role:'user',text:'פרטים קודמים'},{role:'user',text}];
+    for(const follow of ['', 'מה המקור?', 'אתה טועה תבדוק שוב','עוד תוצאות']){
+      const out=await p.chat(follow?[...history,{role:'user',text:follow}]:history,phone);
+      assert.match(out,/לפי .*תשובה לבדיקה בלבד/);
+    }
+    assert.equal(inputs.length,4);
+    for(const [url,q] of inputs){
+      assert.equal(url,'https://api.openai.com/v1/responses');
+      assert.ok(q.includes(text));assert.doesNotMatch(q,/פרטים קודמים/);
+    }
+  });
+}
+test('science and everyday conversation use direct chat and retain context',async t=>{
+  const calls=[];
+  setup(t,async(url,o)=>{
+    calls.push([url,JSON.parse(o.body).messages]);
+    return Response.json({choices:[{message:{content:'חוקי הפיזיקה מסבירים את התופעה.'}}]});
+  });
+  const history=[];
+  for(const text of ['איך לייזר עובד?', 'מה חוקי הפיזיקה שמסבירים את זה?', 'תסביר לי יותר פשוט']){
+    history.push({role:'user',text});
+    const answer=await liveProviders().chat(history,phone);
+    assert.match(answer,/חוקי הפיזיקה/);
+    history.push({role:'assistant',text:answer});
+  }
+  for(const [url] of calls)assert.equal(url,'https://api.openai.com/v1/chat/completions');
+  assert.equal(calls[2][1][1].content,'איך לייזר עובד?');
+});
+test('automatic lookup fails closed without citations and screens private questions',async t=>{
+  let calls=0;
+  setup(t,async()=>{calls++;return Response.json({status:'completed',output:[]});});
+  const ask=text=>liveProviders().chat([{role:'user',text}],phone);
+  for(const q of ['מה חדש בתיק שלי?', 'מה מזג האוויר היום בכתובת שלי?', 'איזה שיר חדש יצא 050-1234567?'])assert.match(await ask(q),/פרטיות/);
+  assert.equal(calls,0);
+  assert.match(await ask('איזה שיר חדש נועה קירל הוציאה?'),/לא הצלחתי לאמת/);
+  assert.equal(calls,1);
+});
