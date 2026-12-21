@@ -8,27 +8,28 @@ class Quiet(unittest.TestCase):
         self.h=dict(check=self.assertTrue,APP='app',FAX='fax',TESTS=['tests'],layout=lambda:('app','fax'),
            health=lambda name:(name,1),inspect=lambda name:dict(Image='base',Config=dict(Env=self.env)),
            verify_enabled=Mock(),docker=Mock(return_value=b''),git=lambda op,arg:arg.split(':')[0],
-           isolated=Mock(return_value=q['TALK']),build=Mock(return_value='image'),install=Mock())
+           isolated=Mock(side_effect=[q['TALK'],q['QUIET'],q['QUIET']]),build=Mock(return_value='image'),install=Mock())
     def run_action(self,key):
         with patch('select.select',return_value=([1],[],[])),patch('sys.stdin.readline',return_value=key):q['update'](self.h)
     def test_upgrade(self):
         self.env.append('YEMOT_PILOT_FAMILY_MAIL=yes')
-        self.run_action('QUIET')
+        self.run_action('FIX')
+        self.assertEqual(self.h['build'].call_args.args[2],{'tests':q['FIX']})
         self.h['install'].assert_called_once_with('app','image',('fax',1),enable=True,upgrade=True)
     def test_cancel(self):
         self.run_action('')
         self.h['install'].assert_not_called()
     def test_drift(self):
         self.h['isolated'].side_effect=[q['TALK'],q['QUIET'],q['TALK']]
-        with self.assertRaises(AssertionError):self.run_action('QUIET')
+        with self.assertRaises(AssertionError):self.run_action('FIX')
         self.h['install'].assert_not_called()
     def test_restore(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['QUIET'],q['QUIET']]
+        self.h['isolated'].side_effect=[q['TALK'],q['FIX'],q['FIX']]
         self.run_action('RESTORE')
         self.assertEqual(self.h['build'].call_args.args[2],{'tests':q['TALK']})
         self.h['install'].assert_called_once()
     def test_metrics(self):
-        self.h['isolated'].side_effect=[q['TALK'],q['QUIET'],q['QUIET']]
+        self.h['isolated'].side_effect=[q['TALK'],q['FIX'],q['FIX']]
         self.h['docker'].return_value=b'private\nLINE_CHAT_MS {"private":1,"download":10,"transcription":12,"answerAndSave":19,"total":45}'
         with patch('builtins.print') as log:self.run_action('')
         self.assertNotIn('private',str(log.call_args_list))
@@ -49,7 +50,7 @@ class Quiet(unittest.TestCase):
             probe.assert_called_once_with(403)
     def test_timeout_blocks_install(self):
         self.h['verify_enabled'].side_effect=TimeoutError('private')
-        with self.assertRaises(TimeoutError):self.run_action('QUIET')
+        with self.assertRaises(TimeoutError):self.run_action('FIX')
         self.assertEqual(q['update'].__globals__['stage'],'MEMBER_AUTH')
         self.h['install'].assert_not_called()
 
