@@ -5,6 +5,7 @@ INSTALLER='cf0f2116fcbc78ba23cb84060e5915029247f521'
 TALK='0d611415ad067c808c9136ee4ff3d08cb95d71ff'
 QUIET='27aa2a79a57927dd7c7d4133751773dfdfc2f09b'
 FIX='8f6295cbfe65a6b523cba56f978eece64ca51f4f'
+SHORT='503c174ab1b183fe900cadac5cea2452ac88109c'
 FILES=['src/mirkam/yemot-line.js','src/mirkam/providers.js']
 
 def report(log):
@@ -111,26 +112,26 @@ def update(m):
     mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
     mark('GIT_VERSIONS')
-    previous,target=files(TALK,FILES),files(FIX,FILES)
-    rev=FIX
+    previous,target=files(TALK,FILES),files(SHORT,FILES)
+    rev=SHORT
     if current==target:
-        print('FIX_INSTALLED')
+        print('SHORT_INSTALLED')
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
         if confirm('Enter to keep. Only when idle type RESTORE to revert to TALK: ')!='RESTORE':return
         rev,target=TALK,previous
-    else:check(current==files(QUIET,FILES),'QUIET_VERSION_REVIEW')
+    else:check(current in (files(QUIET,FILES),files(FIX,FILES)),'QUIET_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==FIX and confirm('Only after calls end. Brief restart. Type FIX: ')!='FIX':
+    if rev==SHORT and confirm('Only after calls end. Brief restart. Type SHORT: ')!='SHORT':
         print('NO_SERVICE_CHANGE')
         return
     mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('FIX_INSTALLED_ROUTING_UNCHANGED' if rev==FIX else 'TALK_RESTORED_ROUTING_UNCHANGED')
+    print('SHORT_INSTALLED_ROUTING_UNCHANGED' if rev==SHORT else 'TALK_RESTORED_ROUTING_UNCHANGED')
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
     m={'__name__':'release'}
