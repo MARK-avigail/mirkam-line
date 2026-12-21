@@ -305,10 +305,30 @@ export function createVoice(service,transport={}){
           if(digit==='1'&&c.deliveryPresented===c.nonce){const approved=service.approve(d.id,uid,c.nonce,true,d.revision);c=job(c,'delivery',async()=>{const result=await service.send(d.id,uid,approved.revision);return {phase:'main',speech:deliveryStatus(result.status)};});out=redirect();}
           else{c=save({...c,deliveryPresented:c.nonce});out=gather(`החבילה תישלח אל ${target.name}. ${d.approval.channel==='fax'?'בפקס למספר '+String(target.fax).split('').join(' '):'במייל לכתובת '+String(target.email).split('').join(' ')}. לאישור ושליחה הקישו 1. להקראה ותיקון 9. לחזרה בלי שליחה 8.`);}
         }else if(['chat','family-compose','ticket'].includes(c.phase)){
-          if(data.RecordingUrl){const phase=c.phase;c=job(c,'transcribe',async()=>{const providerId=data.RecordingSid||data.RecordingUrl;retain(uid,providerId,{kind:phase,callId:c.id});const text=await service.withAIUsage(uid,()=>transcribe(data.RecordingUrl));validate();
+          if(data.RecordingUrl){const phase=c.phase,turn=c;c=job(c,'transcribe',async()=>{const providerId=data.RecordingSid||data.RecordingUrl;retain(uid,providerId,{kind:phase,callId:c.id});const text=await service.withAIUsage(uid,()=>transcribe(data.RecordingUrl));validate();
             if(phase==='chat'&&transport.chatVoiceExit?.(c.id)&&
               /^(?:חזרה לתפריט|חזור לתפריט|תחזור לתפריט|חזרי לתפריט|חזרה לתפריט הראשי|תפריט ראשי)$/u.test(String(text).replace(/[.,!?״"׳]+/gu,'').replace(/\s+/gu,' ').trim()))
               return {phase:'main',speech:null,conversationId:null};
+            if(phase==='chat'&&transport.chatVoiceExit?.(c.id)){
+              const spoken=String(text).normalize('NFKC').replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c7]/gu,'').replace(/\s+/gu,' ').trim();
+              const rename=spoken.match(/^(?:ליין[, ]+)?(?:(?:קרא|קראי|תקרא|תקראי) לשיחה(?: הזאת| הזו| שלנו)?(?: בשם)?|(?:שמור|שמרי|תשמור|תשמרי)(?: את השיחה(?: הזאת| הזו| שלנו)?)? בשם|(?:שנה|שני|תשנה) את שם השיחה ל)(?:[ ,:]+|$)(.*)$/u);
+              if(rename){
+                const name=rename[1].replace(/^[״"']+|[״"'.,!?]+$/gu,'').trim();
+                const respond=speech=>({phase:'chat',speech});
+                if(!/^[א-תa-zA-Z0-9][א-תa-zA-Z0-9 ]{0,49}$/u.test(name))
+                  return respond('בחרו שם קצר במילים או בספרות. למשל, שמור בשם לימודי אנגלית.');
+                return store.atomic(()=>{
+                  service.requireService(uid);
+                  const live=store.get('call',c.id);
+                  if(!live||live.phase!=='processing'||live.jobId!==c.jobId||live.conversationId!==turn.conversationId||live.token!==token)throw Error();
+                  const conv=store.owned('conversation',c.conversationId,uid);
+                  if(store.list('conversation',uid).some(x=>x.id!==conv.id&&x.name.toLowerCase()===name.toLowerCase()))
+                    return respond('כבר יש לכם שיחה בשם הזה. בחרו שם אחר.');
+                  store.put('conversation',{...conv,name},conv.revision);
+                  return respond('השיחה נשמרה בשם '+name+'. להמשך בפעם הבאה הקישו שלוש ואז שתיים.');
+                });
+              }
+            }
             if(phase==='chat'){const conv=store.owned('conversation',c.conversationId,uid),r=await service.chat(conv.id,uid,text,conv.revision,validate,{channel:'telephone'});return {phase:'chat',speech:r.messages.at(-1).text};}
             if(phase==='ticket')return {phase:'ticket-review',ticketText:text,ticketPresented:false};
             const contact=store.owned('contact',c.contactId,uid);
