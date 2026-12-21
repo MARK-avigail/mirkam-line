@@ -279,7 +279,11 @@ export function createVoice(service,transport={}){
             else if(digit==='4'){c=job(c,'coach',async()=>{const result=await service.coach(d.id,uid,'',validate);return {phase:'draft',speech:result.helper};});out=redirect();}
             else if(digit==='6'){service.restore(d.id,uid,d.revision);out=redirect();}
             else if(digit==='5'){c=save({...c,phase:'draft-clarify'});out=record('אמרו את ההשלמה. סיימו בסולמית.',120);}
-            else out=gather(`${transport.authorize?'':d.helper||''} שמעתי: ${d.pending.text}. לאישור 1, להקלטה מחדש 2, לשמוע שוב 3, להצעת ניסוח 4, להוספת פרט 5, לחזרה למקור 6.${d.editing?" לביטול התיקון הקישו אפס.":""}`);
+            else {
+              const notice=transport.authorize?(d.helper?.startsWith('ההפניה המשפטית שמסרתם לא נבדקה')?'ההפניה המשפטית לא נבדקה. ':c.speech||''):d.helper||'';
+              c={...c,speech:null};
+              out=gather(`${notice} ${d.pending.aiProposal?'הצעת ניסוח, בדקו לפני אישור':'שמעתי'}: ${d.pending.text}. לאישור 1, להקלטה מחדש 2, לשמוע שוב 3, להצעת ניסוח 4, להוספת פרט 5, לחזרה למקור 6.${d.editing?" לביטול התיקון הקישו אפס.":""}`);
+            }
           }else if(d.stage==='review'){
             const currentReviewHash=reviewHash(d.id,uid);
             if(c.reviewHash!==currentReviewHash)c=save({...c,reviewHash:currentReviewHash,reviewCompleted:false,reviewIndex:0,presentedReview:null});
