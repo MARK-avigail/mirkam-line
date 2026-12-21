@@ -87,6 +87,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     retain:(uid,id,details)=>{
       const r=audio.get(id);
       if(!r||uid!==r.uid)fail();
+      // In speech mode the carrier returns only a transcript, never a WAV.
+      if(r.transcript&&details.kind==='chat'&&details.callId===r.callId)return;
       service.recordAudio(uid,{...details,providerId:'local',sourceId:id,callId:r.callId,
         data:r.wav.toString('base64'),mime:'audio/wav'});
     },
@@ -96,7 +98,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       audio.delete(id);
       const timing=active.get(r.callId)?.timing;
       if(timing)timing.startStt=performance.now();
-      const text=await service.providers.transcribe(r.wav,'audio/wav');
+      const text=r.transcript||await service.providers.transcribe(r.wav,'audio/wav');
       if(timing)timing.endStt=performance.now();
       return text;
     }
@@ -160,7 +162,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     s.mode=mode;s.field=field();s.n=1;
     // Use the same playable read format as TALK. A standalone noop may not
     // produce a timeout field on the carrier. Never reuse the recording field.
-    const prompt=s.followChat?(s.polls++===0?'אני איתך':'לחזרה לתפריט הקישו שמונה'):'רק רגע';
+    const prompt=s.followChat?'לתפריט, שמונה':'רק רגע';
     s.out='read=t-'+prompt+'='+s.field+',no,1,1,1,No,no,no,,,1,Ok,WAIT,';
     return s.out;
   }
@@ -169,6 +171,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     const a=audioConfig();
     if(!a||!c.recordNonce||!c.token||!service.providers.transcribe)fail();
     s.dir=a.dir;s.mode='audio';s.nonce=c.recordNonce;s.field=field();
+    if(s.speechMode&&s.member&&s.pilot&&c.phase==='chat'&&s.followChat===c.conversationId){
+      s.mode='speech';
+      s.out='read=t-'+clean(prompt)+'='+s.field+',no,voice,,,,record,2,60';
+      return s.out;
+    }
     const file=field();
     s.path='ivr2:'+a.dir+'/'+file+'.wav';
     s.out='read=t-'+clean(prompt)+'='+s.field+',no,record,'+a.dir+','+file+',no,,,1,120';
@@ -187,14 +194,30 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       s.nonce=c.inputNonce;
       s.mode='keys';
     }
-    if(s.mode==='audio'||s.mode==='downloading'){
+    if(s.mode==='speech'){
+      if(!s.member||!s.pilot||!s.speechMode||!canRecord(s)||!c.token||c.phase!=='chat'||
+         s.followChat!==c.conversationId||!c.recordNonce||c.recordNonce!==s.nonce)fail();
+      const transcript=String(value??'').trim().replace(/^Speech-/i,'').trim();
+      if(/^Digits-[78]$/.test(transcript)){
+        suffix='?input='+c.inputNonce;data.Digits=transcript.slice(-1);
+      }else if(!transcript||transcript.length>1800||!/[א-תa-z]/i.test(transcript)||
+          /^(?:Digits-|ivr2:|ERROR$|EMPTY$|WAIT$|timeout$|no[_ ]?speech$|undefined$|null$)/i.test(transcript)){
+        s.nonce=c.inputNonce;
+        return ask(s,'לא זיהיתי דיבור, לניסיון נוסף שתיים, להקלטה עם סולמית אחת, לתפריט שמונה','record-choice');
+      }else{
+        const nowMs=performance.now();
+        s.timing={start:nowMs,downloaded:nowMs};
+        s.record='ym:'+s.id+':'+s.nonce;
+        audio.set(s.record,{uid:s.uid,callId:s.id,transcript});
+        suffix='?record='+s.nonce;data.RecordingUrl=s.record;
+      }
+    }else if(s.mode==='audio'||s.mode==='downloading'){
       if(s.member&&!canRecord(s))fail();
       const a=audioConfig();
       if(!a||a.dir!==s.dir)fail();
       if(s.mode==='audio'){
         if(![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
         // Keep a single download across callbacks, even if the carrier is slow.
-        s.polls=0;
         const timing=s.timing=s.member&&c.phase==='chat'?{start:performance.now()}:null;
         s.loading=getAudio(s.path,a.token).then(wav=>{
           if(timing)timing.downloaded=performance.now();
@@ -249,7 +272,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       }
       if(s.mode==='no-audio'&&value==='1')
         return ask(s,'הקלטה אינה זמינה, לחזרה הקישו 8 או לסיום 7','no-audio');
+      if(s.mode==='record-choice'&&value==='2'&&s.member&&s.pilot&&c.phase==='chat'){
+        s.followChat=c.conversationId;s.speechMode=true;
+        return startAudio(s,c,'אפשר לדבר, בסיום פשוט עצרו');
+      }
       if(s.mode==='record-choice'&&value==='1'){
+        s.speechMode=false;
         s.followChat=s.member&&c.phase==='chat'?c.conversationId:null;
         return startAudio(s,c,'דברו כעת וסיימו בסולמית');
       }
@@ -288,7 +316,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
          xml.includes('timeout="1"')&&!xml.includes('<Record')){
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
-      if(c.phase!=='chat'&&c.phase!=='processing'){s.followChat=null;s.timing=null;}
+      if(c.phase!=='chat'&&c.phase!=='processing'){s.followChat=null;s.timing=null;s.speechMode=false;}
       const signedIn=s.member&&!s.uid&&!!c.token;
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
@@ -328,8 +356,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
                 return response;
               }
               return ask(s,[
-                'דברו אחרי הצליל וסיימו בסולמית, ליציאה אמרו חזרה לתפריט',
-                'להקלטה הקישו אחת, לתפריט שמונה'],'record-choice');
+                ...(s.pilot?['לדיבור ללא סולמית הקישו שתיים, בסיום דבריכם פשוט עצרו']:[]),
+                'להקלטה הקישו אחת וסיימו בסולמית, ליציאה אמרו חזרה לתפריט, לתפריט שמונה'],'record-choice');
             }
             return ask(s,[prompt,'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
           }
@@ -405,7 +433,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     // without an answer must not replay a login or menu prompt forever.
     if(s.field&&!values.length){
       if(s.replays>=2){
-        if(s.member&&s.followChat&&s.mode==='audio'&&canRecord(s)){
+        if(s.member&&s.followChat&&['speech','audio'].includes(s.mode)&&canRecord(s)){
           const c=call(sid);
           if(c.phase==='chat'&&c.conversationId===s.followChat&&c.inputNonce&&c.recordNonce===s.nonce){
             s.replays=0;s.nonce=c.inputNonce;
