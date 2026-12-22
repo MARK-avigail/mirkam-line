@@ -12,6 +12,7 @@ BROWSE='3e9a48635d0b20565fb075608fc1fba96a913e41'
 LEGAL='c3300d3dc7c1887aad9bfed20386ec99f2b24cc2'
 ASK='2cea0b183e3c37c2c783c5fb7a7f56f4820db059'
 HASH='043abd5b3383a776248c3ec0f37498f3b34e27e2'
+CHECK='5f0ba67d533d394e0c643e6c2bb9b944455a6a7b'
 FILES=['src/mirkam/voice.js','src/mirkam/yemot.js','src/mirkam/yemot-line.js','src/mirkam/providers.js']
 
 def report(log):
@@ -115,6 +116,40 @@ def probe(m):
     except Exception:pass
     print('ASK_UNCONFIRMED')
 
+ACCOUNT=r"""
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {Store} from './src/mirkam/store.js';
+import {Mirkam} from './src/mirkam/service.js';
+import {liveProviders} from './src/mirkam/providers.js';
+const env=process.env;
+if(env.MIRKAM_DATA_DIR!=='/data'||!/^\d{6}$/.test(env.YEMOT_AUDIO_PILOT_CODE))throw Error();
+const store=Object.create(Store.prototype);
+store.key=env.DATA_ENCRYPTION_KEY?Buffer.from(env.DATA_ENCRYPTION_KEY,'base64'):readFileSync('/data/encryption.key');
+store.db=new DatabaseSync('/data/mirkam.sqlite',{readOnly:true});
+try{
+ const users=store.list('user').filter(u=>u.code===env.YEMOT_AUDIO_PILOT_CODE);
+ if(users.length!==1||users[0].oversight)throw Error();
+ const user=users[0],api=new Mirkam(store,liveProviders());
+ const access=user.active&&api.membership(user.id).status!=='expired';
+ const court=api.destinations().some(d=>d.prisons.includes(user.prison));
+ const contact=api.contacts(user.id).length>0;
+ const email=env.YEMOT_PILOT_FAMILY_MAIL==='yes'&&api.providers.supports('email');
+ const ai=env.OPENAI_API_KEY&&env.YEMOT_MEMBER_WORKFLOWS==='yes';
+ console.log('PILOT_ACCESS_'+(access?'ACTIVE':'INACTIVE')+' AI_CONFIG_'+(ai?'YES':'NO')+
+   ' AI_LEFT_'+api.remainingAI(user.id).remaining+' COURT_'+(court?'MATCH':'MISSING')+
+   ' CONTACT_'+(contact?'OK':'MISSING')+' MAIL_CONFIG_'+(email?'YES':'NO'));
+}finally{store.close()}
+"""
+def account(m):
+    try:
+        out=m['docker']('exec','-w','/app',m['APP'],'node','--disable-warning=ExperimentalWarning','--input-type=module','-e',ACCOUNT).strip()
+        if re.fullmatch(rb'PILOT_ACCESS_(?:ACTIVE|INACTIVE) AI_CONFIG_(?:YES|NO) AI_LEFT_[0-9]{1,9} COURT_(?:MATCH|MISSING) CONTACT_(?:OK|MISSING) MAIL_CONFIG_(?:YES|NO)',out):
+            print(out.decode(),flush=True)
+            return
+    except Exception:pass
+    print('ACCOUNT_CHECK_UNCONFIRMED',flush=True)
+
 def update(m):
     check=m['check']
     mark('LAYOUT')
@@ -135,31 +170,33 @@ def update(m):
     mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
     mark('GIT_VERSIONS')
-    previous,target=files(ASK,FILES),files(HASH,FILES)
-    rev=HASH
+    previous,target=files(HASH,FILES),files(CHECK,FILES)
+    rev=CHECK
     action=''
     if current==target:
-        print('HASH_INSTALLED')
+        print('CHECK_INSTALLED')
+        account(m)
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
-        action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to ASK: ')
+        action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to HASH: ')
         if action=='WEB':return probe(m)
         if action!='RESTORE':return
-        rev,target=ASK,previous
-    else:check(current in (previous,files(LEGAL,FILES),files(DIRECT,FILES),files(LINE,FILES),files(BROWSE,FILES)),'ASK_VERSION_REVIEW')
+        rev,target=HASH,previous
+    else:check(current in (previous,files(ASK,FILES),files(LEGAL,FILES),files(DIRECT,FILES),files(LINE,FILES),files(BROWSE,FILES)),'HASH_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==HASH:
-        action=confirm('When idle only. Hash to finish each recording. Brief restart. Type HASH to install, or WEB to install and run one paid public test: ')
-        if action not in ('HASH','WEB'):
+    if rev==CHECK:
+        action=confirm('When idle only. Hash to finish each recording. Brief restart. Type CHECK to install, or WEB to install and run one paid public test: ')
+        if action not in ('CHECK','WEB'):
             print('NO_SERVICE_CHANGE')
             return
     mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('HASH_INSTALLED_ROUTING_UNCHANGED' if rev==HASH else 'ASK_RESTORED_ROUTING_UNCHANGED',flush=True)
+    print('CHECK_INSTALLED_ROUTING_UNCHANGED' if rev==CHECK else 'HASH_RESTORED_ROUTING_UNCHANGED',flush=True)
+    if rev==CHECK:account(m)
     if action=='WEB':probe(m)
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
