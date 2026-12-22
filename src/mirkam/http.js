@@ -1,3 +1,4 @@
+import {book,editBook} from './phonebook.js';
 import { createYemotLine } from './yemot-line.js';
 import { createPilot } from './yemot-pilot.js';
 import {recordingList,recordingFile} from './recordings.js';
@@ -167,12 +168,18 @@ export function createMirkamServer(service){
           res.writeHead(200,{'Content-Type':mime,'Content-Length':bytes.length,'Cache-Control':'no-store'});
           return res.end(bytes);
         }
+        const phonebook=suffix.match(/^users\/([a-f0-9-]+)\/phonebook$/);
+        if(phonebook&&method==='POST'){
+          if(auth.role!=='owner')return send({ok:false,error:'אין הרשאה לתפקיד זה.'},403);
+          return send({ok:true,phonebook:editBook(service.store,phonebook[1],auth,data)});
+        }
         const dossier=suffix.match(/^users\/([a-f0-9-]+)(?:\/(contacts))?$/);
         if(dossier&&method==='GET'&&!dossier[2]){
           const account=service.store.get('user',dossier[1]);if(!account)throw Object.assign(Error('המשתמש לא נמצא.'),{status:404});
           const {code,...profile}=safeUser(account);
           const result={user:profile,contacts:service.store.list('contact',account.id),tickets:service.store.list('ticket',account.id)};
           if(auth.role==='owner')for(const [key,kind] of [['drafts','draft'],['messages','message'],['conversations','conversation'],['deliveries','delivery']])result[key]=service.store.list(kind,account.id);
+          if(auth.role==='owner')result.phonebook=book(service.store,account.id);
           if(auth.role==='owner')result.recordings=recordingList(service.store,account.id);
           if(auth.role==='owner')result.faxes=faxInbox.status().items.filter(item=>item.userId===account.id);
           return send({ok:true,...result});
