@@ -211,7 +211,7 @@ async function renderDraft(){draft=(await api('drafts/'+draft.id)).draft;clear(d
 }
 function renderConversation(){clear(conversation.name);for(const m of conversation.messages){const p=node('p',(m.role==='user'?'אתם: ':'העוזר: ')+m.text);p.className='message';pane.append(p);}const text=input('מה תרצו לשאול או להוסיף?','textarea');button('הקלטה',()=>audio(text));button('שליחה לעוזר',async()=>{conversation=(await api('conversations/'+conversation.id+'/chat','POST',{text:text.value,revision:conversation.revision})).item;renderConversation();});}
 function renderMessage(c){clear('בדיקת הודעה אל '+c.name);pane.append(node('pre',message.text));button('הקראה',()=>speak(message.text));button('אישור התוכן והנמען',async()=>{message=(await api('messages/'+message.id+'/approve','POST',{accept:true,revision:message.revision})).item;renderMessage(c);});if(message.status==='approved')button('שליחה',async()=>{message=(await api('messages/'+message.id+'/send','POST',{revision:message.revision})).item;clear('הודעה שמורה');pane.append(node('p',message.status));});}
-function adminForm(title,fields,onSubmit){const p=$('admin-pane');p.replaceChildren(node('h3',title));const inputs={};fields.forEach(([key,label,type])=>inputs[key]=input(label,type||'text',p));button('שמירה',async()=>{await onSubmit(Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.type==='checkbox'?i.checked:i.value])));if($('status').textContent==='מבצעים את הפעולה…')$('status').textContent='הפרטים נשמרו.';reveal($('status'));},p);reveal(p);}
+function adminForm(title,fields,onSubmit){const p=$('admin-pane');p.replaceChildren(node('h3',title));const inputs={};fields.forEach(([key,label,type])=>inputs[key]=input(label,type||'text',p));button('שמירה',async()=>{await onSubmit(Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.type==='checkbox'?i.checked:i.value])));if($('status').textContent==='מבצעים את הפעולה…')$('status').textContent='הפרטים נשמרו.';reveal($('status'));},p);reveal(p);return inputs;}
 function showCredentials(name,credentials){
  clearCredentials();const p=$('admin-pane');p.replaceChildren(node('h3','פרטי כניסה עבור '+name));
  const panel=node('section');credentialPanel=panel;panel.className='credential-card';
@@ -347,7 +347,53 @@ $('admin-status').onclick=()=>run(async()=>{
  }
  reveal(p);
 });
-$('admin-destinations').onclick=()=>adminForm('יעד מאומת',[['name','שם בית משפט'],['prisons','בתי סוהר מתאימים, מופרדים בפסיק'],['email','מייל'],['fax','פקס'],['verifiedSource','מקור האימות']],data=>api('admin/destinations','POST',{...data,prisons:data.prisons.split(',').map(x=>x.trim())},true));
+$('admin-destinations').onclick=()=>run(async()=>{
+ const pane=$('admin-pane');
+ let items;
+ try{({items}=await api('admin/court-faxes','GET',undefined,true));}
+ catch(error){if(!adminSession||adminRole!=='owner')throw error;items=[];}
+ pane.replaceChildren(node('h3','בחירת מזכירות'));
+ pane.append(node('p','יש לבדוק במקור הרשמי את מספר הפקס, את סמכות בית המשפט ואת אפשרות ההגשה. מספר פקס אינו אישור לפתיחת עתירה.'));
+ const search=input('חיפוש לפי עיר, בית משפט או מספר פקס','search',pane);
+ const list=node('section');
+ function edit(item){
+  const fields=[['name','שם בית משפט'],['prisons','בתי סוהר מתאימים, מופרדים בפסיק']];
+  if(!item)fields.push(['email','מייל']);
+  fields.push(['fax','פקס'],['verifiedSource','מקור האימות']);
+  if(item)fields.push(['confirmed','בדקתי את המספר במקור הרשמי ואת התאמת בית המשפט לבתי הסוהר שציינתי','checkbox']);
+  const inputs=adminForm('אימות יעד',fields,async data=>{
+   const prisons=data.prisons.split(',').map(x=>x.trim()).filter(Boolean);
+   if(!prisons.length)throw Error('יש לציין בית סוהר מתאים.');
+   if(item&&!data.confirmed)throw Error('יש לאשר את בדיקת המספר וההתאמה.');
+   const body=item?{source:item.source,confirmed:true,prisons}:{...data,prisons};
+   await api('admin/destinations','POST',body,true);
+   pane.replaceChildren(node('p','היעד נשמר. לא נשלח מסמך.'));
+  });
+  if(item){
+   for(const [key,value] of Object.entries({name:item.name,fax:item.fax,verifiedSource:item.source})){
+    inputs[key].value=value;inputs[key].readOnly=true;
+   }
+   const link=node('a','בדיקת פרטי המזכירות באתר הרשות השופטת');
+   link.href=item.source;link.target='_blank';link.rel='noopener noreferrer';
+   pane.append(link);
+  }
+  button('חזרה לרשימה',show,pane);
+ }
+ function filter(){
+  if(!items?.length){list.replaceChildren(node('p','מאגר המזכירויות אינו זמין כרגע. אפשר להזין יעד ידנית לאחר אימות.'));return;}
+  const term=search.value.trim().replace(/[-\s]/g,'');
+  const results=items.filter(x=>x.name.replace(/[-\s]/g,'').includes(term)||x.fax.includes(term));
+  list.replaceChildren(node('p',results.length?'נמצאו '+results.length+' מזכירויות':'לא נמצאה מזכירות מתאימה.'));
+  for(const item of results)button(item.name+' · '+item.fax.slice(0,3)+'-'+item.fax.slice(3),()=>edit(item),list);
+ }
+ const initial=[...pane.children];
+ function show(){
+  pane.replaceChildren(...initial);
+  button('הזנת יעד ידנית',()=>edit(null),pane);
+  pane.append(list);filter();
+ }
+ search.oninput=filter;show();reveal(pane);
+});
 $('admin-contacts').onclick=()=>{if(!selectedUserId){$('status').textContent='פתחו משתמש כדי לנהל את אנשי הקשר שלו.';return;}return openContactForm(selectedUserId);};
 $('admin-announcement').onclick=()=>adminForm('הודעת חברה',[['text','הודעה','textarea']],data=>api('admin/announcements','POST',data,true));
 $('admin-tickets').onclick=()=>run(async()=>{const r=await api('admin/tickets','GET',undefined,true);$('admin-pane').replaceChildren(...(r.items.length?r.items.map(t=>node('p',t.text+' · '+t.status)):[node('p','אין פניות שמורות.')]));reveal($('admin-pane'));});

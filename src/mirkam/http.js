@@ -19,6 +19,7 @@ import { yemotIncoming } from './yemot.js';
 import { permitted } from './staff.js';
 import { createLivePreview,liveVoiceProvider } from './live-voice.js';
 
+const courtFaxes=()=>JSON.parse(fs.readFileSync(new URL('./court-faxes.json',import.meta.url),'utf8'));
 const publicDir=fileURLToPath(new URL('../../public/mirkam/',import.meta.url));
 const equal=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length===y.length&&timingSafeEqual(x,y);};
 async function body(req){const chunks=[];let size=0;for await(const chunk of req){const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=bytes.length;if(size>8*1024*1024)throw Error('הבקשה גדולה מדי.');chunks.push(bytes);}const b=Buffer.concat(chunks,size).toString('utf8');try{return b?JSON.parse(b):{};}catch{throw Error('הבקשה אינה תקינה.');}}
@@ -198,7 +199,15 @@ export function createMirkamServer(service){
         }
         if(suffix==='users'&&method==='GET')return send({ok:true,items:service.store.list('user').map(u=>{const {code,...profile}=safeUser(u);return profile;})});
         if(suffix==='users'&&method==='POST'){if(data.verificationConfirmed!==true)throw Error('יש לאשר שבוצע אימות זהות וזכאות לפני הרישום.');if(data.freeMembership===true&&auth.role!=='owner')throw Error('רק בעלת המערכת יכולה לאשר הטבת מינוי.');return send({ok:true,...service.identity.register(data,actor)});}
-        if(suffix==='destinations'&&method==='POST')return send({ok:true,item:service.setDestination(data,actor)});
+        if(suffix==='court-faxes'&&method==='GET')return send({ok:true,items:courtFaxes()});
+        if(suffix==='destinations'&&method==='POST'){
+          if(!Object.hasOwn(data,'source'))return send({ok:true,item:service.setDestination(data,actor)});
+          const selected=courtFaxes().find(item=>item.source===data.source);
+          if(!selected||data.confirmed!==true||!Array.isArray(data.prisons)||!data.prisons.length)
+            return send({ok:false,error:'יש לבחור מזכירות, לציין בית סוהר ולאשר את ההתאמה.'},400);
+          const item=service.setDestination({name:selected.name,fax:selected.fax,verifiedSource:selected.source,prisons:data.prisons},actor);
+          return send({ok:true,item});
+        }
         if(suffix==='contacts'&&method==='POST')return send({ok:true,item:service.approveContact(data.userId,data,actor)});
         if(suffix==='announcements'&&method==='POST')return send({ok:true,item:service.announce(data.text,actor)});
         if(suffix==='fax-inbox'){
