@@ -9,12 +9,8 @@ import {readFileSync} from 'node:fs';
 import {Store} from './src/mirkam/store.js';
 const env=process.env;
 const source=name=>readFileSync('./src/mirkam/'+name+'.js','utf8');
-const providers=source('providers'),out=source('fax'),inbox=source('fax-inbox');
 const result={
-  OUT_INTERFAX:providers.includes('interfaxProvider(')&&out.includes('rest.interfax.net'),
-  IN_INTERFAX:inbox.includes('rest.interfax.net'),
-  ICTFAX_CODE:/ictfax/i.test(providers+out+inbox),
-  PDF_TEST: /renderPdf\(d\.text,\s*\{\s*test:\s*true/.test(providers.split("if(channel==='fax'){").at(-1).split('return fax.send')[0]),
+  ICTFAX_CODE:/ictfax/i.test(source('providers')+source('fax-inbox')),
   PILOT:!!env.YEMOT_AUDIO_PILOT_CODE,
   SEND_FLAG:env.YEMOT_MEMBER_DELIVERY==='yes',
   SCAN_FLAG:env.MIRKAM_FAX_INBOUND_ENABLED==='true'
@@ -62,18 +58,15 @@ def yn(value):
 
 def report(app,fax):
     env=dict(x.split('=',1) for x in app['Config']['Env'] if '=' in x)
-    provider=env.get('MIRKAM_FAX_PROVIDER','').strip()
     print('APP',health(app),'ICTFAX',health(fax))
-    print('PROVIDER',provider.upper() if provider in ('ictfax','interfax') else 'OTHER' if provider else 'UNSET')
     print('ICTFAX_ENV',yn(any('ICTFAX' in k.upper() and v for k,v in env.items())),
           'SHARED_NETWORK',yn(set(app['NetworkSettings']['Networks'])&set(fax['NetworkSettings']['Networks'])))
     print('ICTFAX_MOUNTS',len(fax.get('Mounts',[])))
-    print('INTERFAX_KEYS',yn(env.get('INTERFAX_USERNAME') and env.get('INTERFAX_PASSWORD')))
     try:
         data=json.loads(docker('exec','-w','/app',APP,'node','--input-type=module','-e',SUMMARY))
-        keys=['OUT_INTERFAX','IN_INTERFAX','ICTFAX_CODE','PDF_TEST','PILOT','SEND_FLAG','SCAN_FLAG']
+        keys=['ICTFAX_CODE','PILOT','SEND_FLAG','SCAN_FLAG']
         if any(type(data.get(k)) is not bool for k in keys):raise ValueError
-        for group in (keys[:4],keys[4:]):print(' '.join(k+'='+yn(data[k]) for k in group))
+        for group in (keys[:2],keys[2:]):print(' '.join(k+'='+yn(data[k]) for k in group))
         counts=['targets','accepted','delivered','failed','unclear','received']
         if any(type(data.get(k)) is not int or not 0<=data[k]<=999999999 for k in counts):raise ValueError
         print('APP_DB',' '.join(k+'='+str(data[k]) for k in counts))

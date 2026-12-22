@@ -116,7 +116,7 @@ export class Mirkam {
   contacts(user){return this.store.list('contact',user).filter(c=>c.approved&&c.active);}
   async refreshFax(id,user,validate=()=>{}){
     const delivery=this.store.owned('delivery',id,user);
-    if(delivery.channel!=='fax'||delivery.receipt?.provider!=='interfax'||!delivery.receipt.providerId||!this.providers.faxStatus)throw Error('אין אסמכתת פקס לבדיקת מצב.');
+    if(delivery.channel!=='fax'||!delivery.receipt?.providerId||!this.providers.faxProviderId||delivery.receipt.provider!==this.providers.faxProviderId||typeof this.providers.faxStatus!=='function')throw Error('אין אסמכתת פקס לבדיקת מצב.');
     if(['fax_delivered','fax_failed'].includes(delivery.status))return delivery;
     if(delivery.checkedAt&&Date.now()-delivery.checkedAt<10000)return delivery;
     const receipt=await this.providers.faxStatus(delivery.receipt.providerId);

@@ -6,7 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'scripts/**'
-      - 'deploy/*interfax*'
+      - 'deploy/*fax*'
       - 'public/mirkam/**'
       - 'package.json'
       - 'requirements-document.txt'
@@ -31,5 +31,5 @@ jobs:
         run: python3 -m pip install -r requirements-document.txt
       - name: Run service, UI, MIME and read-only mailbox tests without provider credentials
         run: npm test
-      - name: Check read-only InterFAX verification and private setup without credentials
-        run: python3 scripts/provider-tests/interfax-access.test.py
+      - name: Check read-only fax inventory with local fixtures
+        run: python3 -m unittest discover -s deploy -p test_fax_map.py

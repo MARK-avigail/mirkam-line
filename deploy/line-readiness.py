@@ -14,7 +14,7 @@ console.log(JSON.stringify({
  AUDIO_FOLDER:yes(/^\\/[1-9]\\d{0,5}(?:\\/\\d{1,6})*$/.test(e.YEMOT_LINE_AUDIO_DIR||'')),
  AUDIO_ACCESS:yes(e.YEMOT_LINE_AUDIO_TOKEN&&e.YEMOT_LINE_AUDIO_TOKEN!==e.YEMOT_MEMBER_MENU_TOKEN),
  EMAIL_CONFIG:yes(mail),EMAIL_LIBRARY:yes(library),
- FAX_CONFIG:p.supports('fax')?(e.MIRKAM_FAX_MODE==='live'?'LIVE':'PILOT'):'MISSING',
+ FAX_CONFIG:yes(p.supports('fax')),
  CHECKOUT:yes(typeof p.checkout==='function')
 }));
 """

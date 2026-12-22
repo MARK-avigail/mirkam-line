@@ -1,7 +1,6 @@
 import { renderPdf,renderDocx } from '../documents.js';
 import { transcribeAudio } from '../ivr/stt.js';
 import { requestBytes } from '../providers.js';
-import {interfaxProvider} from './fax.js';
 
 export function providerError(status,code){
   if(status===429)return code==='insufficient_quota'?'אין יתרת שימוש זמינה אצל ספק ה־AI. בדקו חיוב ומכסה לפני ניסיון נוסף.':'ספק ה־AI מגביל כרגע את קצב הבקשות. המתינו לפני ניסיון נוסף.';
@@ -258,7 +257,6 @@ async function telephoneAnswer(messages){
   return null;
 }
 export function liveProviders(){
-  const fax=interfaxProvider();
   let mailer;
   const smtp=()=>Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&[465,587].includes(Number(process.env.SMTP_PORT||587))); 
   async function sendMail(options){
@@ -269,9 +267,8 @@ export function liveProviders(){
     try{const r=await transport.sendMail({...options,from:process.env.SMTP_FROM||process.env.SMTP_USER});if(!r.accepted?.map(String).map(x=>x.toLowerCase()).includes(options.to.toLowerCase())||r.rejected?.length)throw Error('הספק לא אישר את הנמען.');return {status:'accepted_by_mail_server',messageId:r.messageId,inboxVerified:false};}finally{transport.close();}
   }
   return {
-    supports:channel=>channel==='email'?smtp():channel==='fax'?fax.configured():false,
-    validateDelivery:({channel,target,attachments})=>{if(channel==='fax')fax.validate(target,attachments);else if(channel!=='email')throw Error('יש לשלוח בכל ערוץ בנפרד.');},
-    faxStatus:id=>fax.status(id),
+    supports:channel=>channel==='email'&&smtp(),
+    validateDelivery:({channel})=>{if(channel!=='email')throw Error('ערוץ השליחה אינו זמין.');},
     coach:petitionCoach,
     chat:async (messages,options={})=>{
       if(options.channel==='telephone'){
@@ -288,14 +285,7 @@ export function liveProviders(){
     },
     ...(process.env.TWILIO_ACCOUNT_SID&&process.env.TWILIO_AUTH_TOKEN?{deleteAudio:async id=>{if(!/^RE[a-f0-9]{32}$/i.test(id))throw Error('מזהה ההקלטה למחיקה אינו תקין.');const sid=process.env.TWILIO_ACCOUNT_SID;const r=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Recordings/${id}.json`,{method:'DELETE',headers:{Authorization:'Basic '+Buffer.from(sid+':'+process.env.TWILIO_AUTH_TOKEN).toString('base64')},redirect:'error',signal:AbortSignal.timeout(20000)});if(![204,404].includes(r.status))throw Error('מחיקת ספק לא אושרה.');}}:{}),
     deliver:async({idempotencyKey,channel='email',target,documents,attachments})=>{
-      if(channel==='fax'){
-        fax.validate(target,attachments);
-        const files=[];
-        for(const d of documents)files.push({content:await renderPdf(d.text,{test:true}),contentType:'application/pdf'});
-        for(const a of attachments)files.push({content:Buffer.from(a.base64,'base64'),contentType:a.mime});
-        return fax.send({idempotencyKey,target,files});
-      }
-      if(channel!=='email')throw Error('יש לשלוח בכל ערוץ בנפרד.');
+      if(channel!=='email')throw Error('ערוץ השליחה אינו זמין.');
       const files=[];for(const d of documents){files.push({filename:d.kind+'.pdf',content:await renderPdf(d.text,{test:true})});files.push({filename:d.kind+'.docx',content:renderDocx(d.text,{test:true})});}
       for(const a of attachments)files.push({filename:a.name,content:Buffer.from(a.base64,'base64'),contentType:a.mime});
       return sendMail({to:target.email,subject:'מרקם ליין — חבילת מסמכים לבדיקה',text:'מצורפים מסמכים לבדיקה. טיוטת התצהיר וטופס האגרה אינם אישור לאימות או לתשלום.',messageId:`<${idempotencyKey}@mirkam.invalid>`,attachments:files});

@@ -28,9 +28,7 @@ async function models(){
   }catch{return ['UNCONFIRMED','UNCONFIRMED'];}
 }
 const [smtp,[chat,stt]]=await Promise.all([mail(),models()]);
-console.log(JSON.stringify([smtp,chat,stt,e.MIRKAM_FAX_PROVIDER==='interfax'?'INTERFAX':'OTHER_OR_MISSING',
- e.INTERFAX_USERNAME&&e.INTERFAX_PASSWORD?'PRESENT':'INCOMPLETE',
- e.MIRKAM_FAX_MODE==='live'?'LIVE':(e.MIRKAM_FAX_MODE||'pilot')==='pilot'?(e.MIRKAM_FAX_TEST_NUMBER?'PILOT':'PILOT_NO_NUMBER'):'CONFIG']));
+console.log(JSON.stringify([smtp,chat,stt]));
 """
 def module(sha):
     m={'__name__':'isolated'}
@@ -64,8 +62,8 @@ def yemot(b):
 
 def summary(raw):
     parts=json.loads(raw)
-    names=['SMTP','CHAT_MODEL','TRANSCRIPTION_MODEL','FAX_PROVIDER','FAX_CREDENTIALS','FAX_MODE']
-    allowed={'LOGIN_OK','CONFIG','AUTH_FAILED','UNCONFIRMED','LISTED','NOT_LISTED','INTERFAX','OTHER_OR_MISSING','PRESENT','INCOMPLETE','LIVE','PILOT','PILOT_NO_NUMBER'}
+    names=['SMTP','CHAT_MODEL','TRANSCRIPTION_MODEL']
+    allowed={'LOGIN_OK','CONFIG','AUTH_FAILED','UNCONFIRMED','LISTED','NOT_LISTED'}
     if not isinstance(parts,list) or len(parts)!=len(names) or any(x not in allowed for x in parts):raise ValueError()
     return '\n'.join(a+' '+b for a,b in zip(names,parts))
 

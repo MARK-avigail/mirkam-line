@@ -5,7 +5,7 @@ m=runpy.run_path(str(Path(__file__).with_name('line-connections.py')))
 class Checks(unittest.TestCase):
     def test_no_credentials_or_network(self):
         out=subprocess.check_output(['node','--input-type=module','-e',m['NODE']],env={'PATH':os.environ['PATH']})
-        self.assertIn('FAX_CREDENTIALS INCOMPLETE',m['summary'](out))
+        self.assertNotIn('FAX_',m['summary'](out))
     def test_mock_services(self):
         js=m['NODE'].replace("(await import('nodemailer')).default","({createTransport:()=>({verify:async()=>true,close(){}})})")
         js="const fetch=async()=>({ok:true,json:async()=>({data:[{id:'gpt-4.1'}]})});"+js
