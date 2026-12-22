@@ -192,6 +192,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       const a=audioConfig();
       if(!a||a.dir!==s.dir)fail();
       if(s.mode==='audio'){
+        if(s.member&&c.token&&c.inputNonce&&c.recordNonce===s.nonce&&['','EMPTY','timeout','NO_RECORD'].includes(value)){
+          s.nonce=c.inputNonce;
+          return ask(s,'לא התקבלה הקלטה, לניסיון נוסף הקישו אחת, לתפריט שמונה','record-choice');
+        }
         if(![s.path,s.path.slice(5),s.path.slice(6)].includes(value))fail();
         // Keep a single download across callbacks, even if the carrier is slow.
         const timing=s.timing=s.member&&c.phase==='chat'?{start:performance.now()}:null;
