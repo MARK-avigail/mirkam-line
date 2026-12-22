@@ -1,3 +1,4 @@
+import {phoneMenu} from './phonebook.js';
 // Read-only by default. Member recording and delivery require separate server-side flags.
 import {createHash,randomBytes} from 'node:crypto';
 import {createVoice} from './voice.js';
@@ -242,6 +243,25 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       data.RecordingUrl=s.record;
     }else if(value!==undefined){
       if(!c||!c.inputNonce||s.nonce!==c.inputNonce)fail();
+      if(s.member&&c.phase==='main'&&(s.mode==='phonebook'||value==='6')){
+        const directory=phoneMenu(service,s.uid);
+        if(s.mode!=='phonebook'&&directory){
+          s.directory=directory;
+          return ask(s,[...menuChoices(directory.items),'לחזרה לתפריט שמונה, לסיום שבע'],'phonebook');
+        }
+        if(s.mode==='phonebook'&&directory&&JSON.stringify(directory)===JSON.stringify(s.directory)){
+          const target=directory.items.find(item=>item.digit===value);
+          if(target){
+            store.audit('line','phonebook.transfer_requested',s.uid);
+            close(s);
+            return 'go_to_folder='+target.folder;
+          }
+          if(!['7','8'].includes(value))return ask(s,['בחרו מקש מהרשימה',...menuChoices(directory.items),'לחזרה שמונה'],'phonebook');
+        }
+        s.directory=null;
+        s.mode='keys';
+        if(value!=='7')value='8';
+      }
       if(s.member&&s.n===6&&(value==='EMPTY'||/^\d{0,5}$/.test(value))){
         if(!['login-code','login-pin'].includes(c.phase))fail();
         // A complete six-digit code (including a leading nine) always goes to authentication.
@@ -388,6 +408,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(s.member&&c.phase==='main'&&text.includes(BRANCHES[0].title+', הקישו 1')){
           const greeting=text.slice(0,text.lastIndexOf(BRANCHES[0].title+', הקישו 1')).trim().replace(', מה שלומך? אני כאן לעזור','');
           const open=BRANCHES.filter(b=>b.children.some(item=>available(s,b.digit,item.digit)));
+          if(phoneMenu(service,s.uid))open.push({digit:'6',title:'ספר טלפונים'});
           const intro=s.welcome?'שלום, טוב שאתם כאן':greeting;
           s.welcome=false;
           return ask(s,[intro,...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
