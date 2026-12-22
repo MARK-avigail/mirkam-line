@@ -87,8 +87,6 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     retain:(uid,id,details)=>{
       const r=audio.get(id);
       if(!r||uid!==r.uid)fail();
-      // In speech mode the carrier returns only a transcript, never a WAV.
-      if(r.transcript&&details.kind==='chat'&&details.callId===r.callId)return;
       service.recordAudio(uid,{...details,providerId:'local',sourceId:id,callId:r.callId,
         data:r.wav.toString('base64'),mime:'audio/wav'});
     },
@@ -98,7 +96,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       audio.delete(id);
       const timing=active.get(r.callId)?.timing;
       if(timing)timing.startStt=performance.now();
-      const text=r.transcript||await service.providers.transcribe(r.wav,'audio/wav');
+      const text=await service.providers.transcribe(r.wav,'audio/wav');
       if(timing)timing.endStt=performance.now();
       return text;
     }
@@ -171,11 +169,6 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     const a=audioConfig();
     if(!a||!c.recordNonce||!c.token||!service.providers.transcribe)fail();
     s.dir=a.dir;s.mode='audio';s.nonce=c.recordNonce;s.field=field();
-    if(s.speechMode&&s.member&&s.pilot&&c.phase==='chat'&&s.followChat===c.conversationId){
-      s.mode='speech';
-      s.out='read=t-'+clean(prompt)+'='+s.field+',no,voice,,,,record,2,60';
-      return s.out;
-    }
     const file=field();
     s.path='ivr2:'+a.dir+'/'+file+'.wav';
     s.out='read=t-'+clean(prompt)+'='+s.field+',no,record,'+a.dir+','+file+',no,,,1,120';
@@ -194,24 +187,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       s.nonce=c.inputNonce;
       s.mode='keys';
     }
-    if(s.mode==='speech'){
-      if(!s.member||!s.pilot||!s.speechMode||!canRecord(s)||!c.token||c.phase!=='chat'||
-         s.followChat!==c.conversationId||!c.recordNonce||c.recordNonce!==s.nonce)fail();
-      const transcript=String(value??'').trim().replace(/^Speech-/i,'').trim();
-      if(/^Digits-[78]$/.test(transcript)){
-        suffix='?input='+c.inputNonce;data.Digits=transcript.slice(-1);
-      }else if(!transcript||transcript.length>1800||!/[א-תa-z]/i.test(transcript)||
-          /^(?:Digits-|ivr2:|ERROR$|EMPTY$|WAIT$|timeout$|no[_ ]?speech$|undefined$|null$)/i.test(transcript)){
-        s.nonce=c.inputNonce;
-        return ask(s,'לא זיהיתי דיבור, לניסיון נוסף שתיים, להקלטה עם סולמית אחת, לתפריט שמונה','record-choice');
-      }else{
-        const nowMs=performance.now();
-        s.timing={start:nowMs,downloaded:nowMs};
-        s.record='ym:'+s.id+':'+s.nonce;
-        audio.set(s.record,{uid:s.uid,callId:s.id,transcript});
-        suffix='?record='+s.nonce;data.RecordingUrl=s.record;
-      }
-    }else if(s.mode==='audio'||s.mode==='downloading'){
+    if(s.mode==='audio'||s.mode==='downloading'){
       if(s.member&&!canRecord(s))fail();
       const a=audioConfig();
       if(!a||a.dir!==s.dir)fail();
@@ -272,12 +248,9 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       }
       if(s.mode==='no-audio'&&value==='1')
         return ask(s,'הקלטה אינה זמינה, לחזרה הקישו 8 או לסיום 7','no-audio');
-      if(s.mode==='record-choice'&&value==='2'&&s.member&&s.pilot&&c.phase==='chat'){
-        s.followChat=c.conversationId;s.speechMode=true;
-        return startAudio(s,c,'אפשר לדבר, בסיום פשוט עצרו');
-      }
+      if(s.mode==='record-choice'&&value==='2'&&s.member&&c.phase==='chat')
+        return ask(s,'להקלטה הקישו אחת וסיימו בסולמית, לתפריט שמונה','record-choice');
       if(s.mode==='record-choice'&&value==='1'){
-        s.speechMode=false;
         s.followChat=s.member&&c.phase==='chat'?c.conversationId:null;
         return startAudio(s,c,'דברו כעת וסיימו בסולמית');
       }
@@ -316,7 +289,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
          xml.includes('timeout="1"')&&!xml.includes('<Record')){
         prefix='';suffix='';data={CallSid:s.id};continue;
       }
-      if(c.phase!=='chat'&&c.phase!=='processing'){s.followChat=null;s.timing=null;s.speechMode=false;}
+      if(c.phase!=='chat'&&c.phase!=='processing'){s.followChat=null;s.timing=null;}
       const signedIn=s.member&&!s.uid&&!!c.token;
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
@@ -357,8 +330,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
               }
               return ask(s,[
                 'אפשר לומר חפש ברשת או שמור בשם',
-                ...(s.pilot?['לדיבור ללא סולמית הקישו שתיים, בסיום דבריכם פשוט עצרו']:[]),
-                'להקלטה הקישו אחת וסיימו בסולמית, ליציאה אמרו חזרה לתפריט, לתפריט שמונה'],'record-choice');
+                'להקלטה הקישו אחת, בסוף כל שאלה הקישו סולמית, לתפריט אמרו חזרה לתפריט'],'record-choice');
             }
             return ask(s,[prompt,'להקלטה הקישו אחת, לחזרה לתפריט שמונה'],'record-choice');
           }
@@ -434,7 +406,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     // without an answer must not replay a login or menu prompt forever.
     if(s.field&&!values.length){
       if(s.replays>=2){
-        if(s.member&&s.followChat&&['speech','audio'].includes(s.mode)&&canRecord(s)){
+        if(s.member&&s.followChat&&s.mode==='audio'&&canRecord(s)){
           const c=call(sid);
           if(c.phase==='chat'&&c.conversationId===s.followChat&&c.inputNonce&&c.recordNonce===s.nonce){
             s.replays=0;s.nonce=c.inputNonce;
