@@ -1049,3 +1049,70 @@ test('empty recording has a retry and a menu exit without spending or disconnect
  assert.equal(f.store.list('usage',f.user.id).length,0);
  assert.equal(f.store.list('audio',f.user.id).length,0);
 });
+
+test('ordinary and pilot callers on one active menu retain distinct permissions on every return',async t=>{
+ const f=setup(t);enableMemberMenu();
+ const other=f.service.identity.register({name:'חשבון רגיל',identity:'987654321',prison:'בדיקה',prisonerNumber:'456',freeMembership:true},'owner');
+ process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+ process.env.YEMOT_LINE_AUDIO_DIR='/98';
+ process.env.YEMOT_LINE_AUDIO_TOKEN='z'.repeat(45);
+ f.service.providers.transcribe=async()=>{throw Error('unexpected audio');};
+ const line=createYemotLine(f.service,{workflows:true,delivery:false});
+ async function caller(key,person){
+  const form=new URLSearchParams();
+  const call=()=>line.handle(key,form,true);
+  let reply=await call();
+  const press=async d=>{
+   form.set(field(reply),d);reply=await call();
+   assert.doesNotMatch(reply,/hangup|,record,/);return reply;
+  };
+  await press(person.user.code);const menu=await press(person.pin);
+  return {press,menu};
+ }
+ const ordinary=await caller('regular',other),pilot=await caller('test-owner',f);
+ const ordinaryHome=r=>{assert.doesNotMatch(r,/כותבים עתירה|מדברים עם ליין/);assert.match(r,/המסמכים והעתירות שלי.*הדואר הקולי.*עדכונים/);};
+ ordinaryHome(ordinary.menu);
+ for(const [branch,child,pattern] of [['2','2',/אין פריטים/],['2','3',/אין פריטים/],['4','2',/אין|עדיין/],['4','3',/אין אנשי קשר/],['5','1',/אין הודעות/],['5','2',/ללא חיוב/]]){
+  await ordinary.press(branch);assert.match(await ordinary.press(child),pattern);
+  ordinaryHome(await ordinary.press('8'));
+ }
+ for(const b of BRANCHES){
+  await ordinary.press(b.digit);
+  assert.match(await ordinary.press(b.digit==='5'?'3':'1'),/עדיין לא זמינה/);
+  ordinaryHome(await ordinary.press('8'));
+  const pilotBranch=await pilot.press(b.digit);
+  if(b.digit==='4')assert.match(pilotBranch,/טיוטה/);
+  if(b.digit==='1')assert.match(pilotBranch,/שיוך|התאמ/);
+  assert.match(await pilot.press('8'),/כותבים עתירה.*מדברים עם ליין/);
+ }
+ assert.equal(f.store.list('draft').length,0);
+ assert.equal(f.store.list('conversation').length,0);
+ assert.equal(f.store.list('delivery').length,0);
+});
+test('regular subscriber outside pilot mode can use all five branches without sending',async t=>{
+ const f=setup(t);
+ const regular=f.service.identity.register({name:'משתמש רגיל',identity:'987654321',prison:'בדיקה',prisonerNumber:'456',freeMembership:true},'owner');
+ const uid=regular.user.id;
+ f.service.setDestination({name:'בית משפט לדוגמה',prisons:['בדיקה'],fax:'031234567',verifiedSource:'בדיקה'},'owner');
+ f.service.approveContact(uid,{name:'איש קשר',email:'recipient@example.test'},'owner');
+ f.service.providers.chat=async()=> 'תשובה למשתמש';
+ const {press,settle}=await memberFlow(t,{...f,...regular},false,undefined,'regular-active');
+ const keys=async seq=>{let r;for(const d of seq)r=await press(d);return r;};
+ assert.match(await keys('121'),/בית משפט לדוגמה/);
+ assert.match(await keys('821'),/טיוטה|עתירה|הקישו אחת/);
+ const recording=await keys('8311');
+ const file=recording.match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+ assert.ok(file,recording);
+ await press('ivr2:/98/'+file[1]+'.wav');
+ assert.match(await settle(),/תשובה למשתמש/);
+ const again=(await settle()).match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+ assert.ok(again);
+ f.service.providers.transcribe=async()=> 'חזרה לתפריט';
+ await press('ivr2:/98/'+again[1]+'.wav');await settle();
+ assert.match(await keys('41'),/איש קשר/);
+ assert.match(await keys('852'),/ללא חיוב/);
+ assert.equal(f.store.list('draft',uid).length,1);
+ assert.equal(f.store.list('conversation',uid).length,1);
+ assert.equal(f.store.list('conversation',f.user.id).length,0);
+ assert.equal(f.store.list('delivery').length,0);
+});

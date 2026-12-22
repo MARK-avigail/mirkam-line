@@ -371,7 +371,13 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
           const choices=menuChoices(branch.children.filter(item=>available(s,c.branch,item.digit)).map(item=>
-            c.branch==='4'&&item.digit==='1'?{...item,title:'לכתיבת מייל למשפחה'}:item));
+            c.branch==='4'&&item.digit==='1'?{...item,title:mailReady()?'לכתיבת מייל למשפחה':'לכתיבת טיוטה למשפחה ללא שליחה'}:item));
+          if(c.branch==='1'&&choices.length){
+            const prison=service.profile(s.uid).prison;
+            if(!service.destinations().some(t=>t.prisons?.includes(prison)))
+              choices.unshift('טרם אושרה התאמת בית משפט, לפנייה למשרד חזרו לתפריט ובחרו חמש ואז שלוש');
+            else if(!send)choices.unshift('ניתן להכין טיוטה ולשמור אותה ללא שליחה');
+          }
           if(!choices.length)choices.push('האפשרות עדיין לא זמינה בקו');
           return ask(s,[...choices,'לחזרה לתפריט, הקישו שמונה','לסיום, הקישו שבע'],'keys',n);
         }
