@@ -56,10 +56,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   // Deployment must opt in separately to capture and delivery. Never accept flags from a caller.
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
-  const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true);
+  const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true||s.voiceTest===true);
   const send=interactive&&delivery===true&&pilot===undefined;
   // A separate owner opt-in for family mail never enables petition delivery.
-  const mailReady=()=> (send||(interactive&&pilot!==undefined&&process.env.YEMOT_PILOT_FAMILY_MAIL==='yes'))&&
+  const mailReady=uid=> (send||(interactive&&/^\d{6}$/.test(pilot||'')&&uid&&identity.user(uid).code===pilot&&process.env.YEMOT_PILOT_FAMILY_MAIL==='yes'))&&
     typeof service.providers.familyMail==='function'&&service.providers.supports?.('email')===true;
   const available=(s,branch,digit)=>readOnly(branch,digit)||(canRecord(s)&&(
     (['1','3'].includes(branch)&&['1','2'].includes(digit))||
@@ -135,6 +135,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(!user.active||user.oversight||c.userId!==user.id||
          (s.uid && s.uid!==user.id)||!phases.has(c.phase))fail();
       s.pilot=/^\d{6}$/.test(pilot||'')&&user.code===pilot;
+      const grant=!s.pilot&&/^\d{6}$/.test(pilot||'')&&store.get('voice-test','single');
+      s.voiceTest=grant?.userId===user.id&&grant.pilot===pilot&&grant.until>now()&&service.membership(user.id).status!=='expired';
       if(!canRecord(s)&&!['main','branch','family-inbox'].includes(c.phase))fail();
       s.uid=user.id;
       return user;
@@ -371,7 +373,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);
           const choices=menuChoices(branch.children.filter(item=>available(s,c.branch,item.digit)).map(item=>
-            c.branch==='4'&&item.digit==='1'?{...item,title:mailReady()?'לכתיבת מייל למשפחה':'לכתיבת טיוטה למשפחה ללא שליחה'}:item));
+            c.branch==='4'&&item.digit==='1'?{...item,title:mailReady(s.uid)?'לכתיבת מייל למשפחה':'לכתיבת טיוטה למשפחה ללא שליחה'}:item));
           if(c.branch==='1'&&choices.length){
             const prison=service.profile(s.uid).prison;
             if(!service.destinations().some(t=>t.prisons?.includes(prison)))

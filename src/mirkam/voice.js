@@ -364,7 +364,7 @@ export function createVoice(service,transport={}){
           }
         }else if(c.phase==='family-review'){
           const m=store.owned('message',c.messageId,uid),contact=store.owned('contact',m.contactId,uid);
-          const canSend=service.membership(uid).status!=='expired'&&(transport.familyDelivery?transport.familyDelivery():true);
+          const canSend=service.membership(uid).status!=='expired'&&(transport.familyDelivery?transport.familyDelivery(uid):true);
           const parts=reviewSegments(m.text),stamp=m.id+'@'+m.revision;
           let part=c.messagePresented===stamp?Math.min(c.mailPart||0,parts.length-1):0;
           if(!contact.active||!contact.approved||contact.revision!==m.contactRevision||m.contactId!==c.contactId||!['review','approved'].includes(m.status)||m.direction!=='outgoing'){

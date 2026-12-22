@@ -103,3 +103,24 @@ test('only owner sees the enabled fax trial and credentials stay on server',asyn
  assert.equal((await request(server,url+'/send',{method:'POST',token:admin,body:{confirmed:true}})).status,400);
  assert.equal(service.store.list('fax-trial').length,0);
 });
+test('owner can grant one active regular caller a revocable one day voice test',async t=>{
+ const {service,server,store}=fixture(t),p=enroll(service),u=enroll(service,'987654321'),v=enroll(service,'123456780');
+ const old=process.env.YEMOT_AUDIO_PILOT_CODE;
+ t.after(()=>{if(old===undefined)delete process.env.YEMOT_AUDIO_PILOT_CODE;else process.env.YEMOT_AUDIO_PILOT_CODE=old;});
+ process.env.YEMOT_AUDIO_PILOT_CODE=p.user.code;
+ const set=(a,body,token=admin)=>request(server,'/api/admin/users/'+a.user.id+'/voice-test',{method:'POST',token,body});
+ const grant={enable:true,confirmed:true};
+ const support=service.staff.create('test','support','owner');
+ assert.equal((await set(u,grant,service.staff.login(support.id,support.password).token)).status,403);
+ assert.equal((await set(p,grant)).status,400);
+ assert.equal((await set(u,{enable:true})).status,400);
+ const now=Date.now();
+ assert.equal((await set(u,grant)).status,200);
+ const profile=(await request(server,'/api/admin/users/'+u.user.id,{token:admin})).body;
+ assert.ok(profile.voiceTest.until>=now+86400000&&profile.voiceTest.until<=Date.now()+86400000);
+ assert.equal(profile.voiceTest.pilot,undefined);
+ assert.equal((await set(v,grant)).status,400);
+ assert.equal((await set(u,{enable:false,confirmed:true,revision:profile.voiceTest.revision})).status,200);
+ const account=store.get('user',v.user.id);store.put('user',{...account,trialUntil:1});
+ assert.equal((await set(v,grant)).status,400);
+});

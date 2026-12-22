@@ -1116,3 +1116,25 @@ test('regular subscriber outside pilot mode can use all five branches without se
  assert.equal(f.store.list('conversation',f.user.id).length,0);
  assert.equal(f.store.list('delivery').length,0);
 });
+test('temporary subscriber grant allows voice but keeps pilot mail private and expires during a call',async t=>{
+ const f=setup(t);
+ const regular=f.service.identity.register({name:'מנוי',identity:'987654321',prison:'בדיקה',prisonerNumber:'456'},'owner');
+ process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;process.env.YEMOT_PILOT_FAMILY_MAIL='yes';
+ const grant=f.store.create('voice-test','staff',{id:'single',userId:regular.user.id,pilot:f.user.code,until:Date.now()+86400000});
+ f.service.providers.supports=()=>true;
+ f.service.providers.familyMail=async()=>assert.fail('unauthorized mail');
+ f.service.approveContact(regular.user.id,{name:'קשר',email:'test@example.test'},'owner');
+ const {press}=await memberFlow(t,{...f,...regular},true);
+ assert.match(await press('4'),/טיוטה.*ללא שליחה/);
+ await press('1');await press('1');
+ const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+ assert.ok(file);
+ const prompt=await press('ivr2:/98/'+file[1]+'.wav');
+ assert.match(prompt,/הטיוטה נשמרה/);
+ assert.doesNotMatch(prompt,/לאישור ושליחה/);
+ await press('8');await press('3');assert.match(await press('1'),/להקלטה/);
+ await press('8');
+ f.store.put('voice-test',{...grant,until:Date.now()-1});
+ assert.doesNotMatch(await press('3'),/שיחה חדשה/);
+ assert.match(await press('1'),/עדיין לא זמינה/);
+});

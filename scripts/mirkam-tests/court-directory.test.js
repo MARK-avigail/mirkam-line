@@ -22,3 +22,20 @@ test('court search filters by city, preserves the initial zero and requires sepa
  field('בדקתי').checked=true;await save.onclick();
  assert.deepEqual(posts,[{source:items[0].source,confirmed:true,prisons:['בדיקה']}]);
 });
+test('owner dossier voice grant prompts for approval and supports cancellation',async()=>{
+ let until=0;const sent=[];
+ const u=ui(async(url,o)=>{
+  if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
+  if(url.endsWith('/voice-test')){const data=JSON.parse(o.body);sent.push(data);until=data.enable?Date.now()+86400000:0;return json({ok:true});}
+  return json({ok:true,user:{id:'a',name:'דוגמה',prison:'בדיקה'},voiceTest:{eligible:true,until,revision:until?1:0}});
+ });
+ await u.submit('staff-login-form');
+ await (await import('node:vm')).runInContext("openUser('a')",u.context);
+ const action=text=>u.all.findLast(b=>b.textContent===text).onclick();
+ u.window.confirm=()=>false;
+ await action('אישור בדיקת דיבור ל־24 שעות');assert.equal(sent.length,0);
+ u.window.confirm=()=>true;
+ await action('אישור בדיקת דיבור ל־24 שעות');
+ await action('ביטול בדיקת דיבור');
+ assert.deepEqual(sent.map(x=>x.enable),[true,false]);
+});

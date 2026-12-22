@@ -4,7 +4,7 @@ from pathlib import Path
 
 TEST='329d74c3575c8f51925e74bf3e0aba03acdcb2af'
 HELPER='cf0f2116fcbc78ba23cb84060e5915029247f521'
-FIELDS='MEMBER PILOT AUDIO ORDINARY_AUDIO PETITION_SEND MAIL_SMTP MAIL_SEND INBOX FAX_SEND FAX_TRIAL VIP PILOT_ACTIVE PILOT_COURT PILOT_CONTACT'.split()
+FIELDS='MEMBER PILOT AUDIO ORDINARY_AUDIO PETITION_SEND MAIL_SMTP MAIL_SEND INBOX FAX_SEND FAX_TRIAL VIP PILOT_ACTIVE PILOT_COURT PILOT_CONTACT EXTRA_AUDIO'.split()
 COUNTS='regular withCourt withContact'.split()
 SUMMARY=r"""
 import {DatabaseSync} from 'node:sqlite';
@@ -37,11 +37,13 @@ try{
  const VIP=BRANCHES.some(b=>b.digit==='6');
  const users=s.list('user').filter(u=>u.active&&!u.oversight&&app.membership(u.id).status!=='expired');
  const pilot=users.find(u=>u.code===code),others=users.filter(u=>u.code!==code);
+ const grant=s.get('voice-test','single');
+ const EXTRA_AUDIO=AUDIO&&/^\d{6}$/.test(code||'')&&grant?.pilot===code&&grant.until>Date.now()&&others.some(u=>u.id===grant.userId);
  const prisons=new Set(app.destinations().flatMap(d=>d.prisons||[]));
  const contacts=new Set(s.list('contact').filter(c=>c.active&&c.approved).map(c=>c.owner));
  const court=u=>prisons.has(u.prison),contact=u=>contacts.has(u.id);
  console.log(JSON.stringify({MEMBER,PILOT,AUDIO,ORDINARY_AUDIO,PETITION_SEND,MAIL_SMTP,MAIL_SEND,INBOX,FAX_SEND,FAX_TRIAL,VIP,
-  PILOT_ACTIVE:!!pilot,PILOT_COURT:!!pilot&&court(pilot),PILOT_CONTACT:!!pilot&&contact(pilot),
+  EXTRA_AUDIO,PILOT_ACTIVE:!!pilot,PILOT_COURT:!!pilot&&court(pilot),PILOT_CONTACT:!!pilot&&contact(pilot),
   regular:others.length,withCourt:others.filter(court).length,withContact:others.filter(contact).length}));
 }finally{s.close();}
 """

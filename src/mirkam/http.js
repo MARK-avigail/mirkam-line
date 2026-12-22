@@ -169,11 +169,38 @@ export function createMirkamServer(service){
           res.writeHead(200,{'Content-Type':mime,'Content-Length':bytes.length,'Cache-Control':'no-store'});
           return res.end(bytes);
         }
+        const trialUser=suffix.match(/^users\/([a-f0-9-]+)\/voice-test$/);
+        if(trialUser&&method==='POST'){
+          if(auth.role!=='owner')return send({ok:false,error:'נדרשת הרשאת בעלת המערכת.'},403);
+          const account=service.store.get('user',trialUser[1]),pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
+          if(!account||typeof data.enable!=='boolean'||data.confirmed!==true)
+            return send({ok:false,error:'נדרש אישור לחשבון שנבחר.'},400);
+          service.store.atomic(()=>{
+            const previous=service.store.get('voice-test','single');
+            const active=previous?.until>Date.now();
+            if(data.enable){
+              if(!/^\d{6}$/.test(pilot||'')||pilot===account.code||!account.active||account.oversight||
+                 service.membership(account.id).status==='expired')throw Error('נדרש מנוי רגיל פעיל בזמן הפיילוט.');
+              if(active)throw Error('כבר קיימת בדיקת דיבור פעילה. יש לבטל אותה בתיק המשתמש הקודם.');
+            }else if(previous?.userId!==account.id||previous.revision!==data.revision)throw Error('יש לרענן את תיק המשתמש.');
+            const next={id:'single',userId:account.id,pilot,until:data.enable?Date.now()+86400000:0};
+            if(previous)service.store.put('voice-test',{...previous,...next});
+            else service.store.create('voice-test','staff',next);
+            service.store.audit(actor,data.enable?'voice-test.grant':'voice-test.revoke',account.id);
+          });
+          return send({ok:true});
+        }
         const dossier=suffix.match(/^users\/([a-f0-9-]+)(?:\/(contacts))?$/);
         if(dossier&&method==='GET'&&!dossier[2]){
           const account=service.store.get('user',dossier[1]);if(!account)throw Object.assign(Error('המשתמש לא נמצא.'),{status:404});
           const {code,...profile}=safeUser(account);
           const result={user:profile,contacts:service.store.list('contact',account.id),tickets:service.store.list('ticket',account.id)};
+          if(auth.role==='owner'){
+            const grant=service.store.get('voice-test','single'),pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
+            const assigned=grant?.userId===account.id&&grant.until>Date.now();
+            const eligible=/^\d{6}$/.test(pilot||'')&&account.code!==pilot&&account.active&&!account.oversight&&service.membership(account.id).status!=='expired';
+            if(eligible||assigned)result.voiceTest={eligible,until:assigned?grant.until:0,revision:assigned?grant.revision:0};
+          }
           if(auth.role==='owner')for(const [key,kind] of [['drafts','draft'],['messages','message'],['conversations','conversation'],['deliveries','delivery']])result[key]=service.store.list(kind,account.id);
           if(auth.role==='owner')result.recordings=recordingList(service.store,account.id);
           if(auth.role==='owner')result.faxes=faxInbox.status().items.filter(item=>item.userId===account.id);
