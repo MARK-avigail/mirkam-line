@@ -985,3 +985,67 @@ test('caller hears caution before approving their own unverified legal reference
   assert.equal(d.answers.subject,undefined);
   assert.equal(d.pending.text,d.pending.original);
 });
+
+test('one HASH call crosses 3, 1, 2, 4, 5 and reopens chat without sending or charging',async t=>{
+ const {f,press,dictate,settle,sent}=await pilotMail(t,false);
+ const id=f.user.id;
+ f.service.setDestination({name:'מחוזי לדוגמה',prisons:['בדיקה'],email:'court@example.test',verifiedSource:'מקור לבדיקה'},'owner');
+ f.service.providers.chat=async history=>'תשובה מספר '+history.length;
+ f.service.providers.coach=async()=>({text:'',draft:''});
+ const home=out=>assert.match(out,/כותבים עתירה.*מדברים עם ליין/);
+ const keys=async seq=>{let out;for(const key of seq)out=await press(key);return out;};
+ const speak=async (out,text)=>{
+   f.service.providers.transcribe=async()=>text;
+   const file=out.match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+   assert.ok(file,out);
+   await press('ivr2:/98/'+file[1]+'.wav');return settle();
+ };
+ await keys('31');
+ let out=await dictate('איך לייזר עובד');
+ assert.match(out,/תשובה מספר 1/);
+ out=await speak(out,'תסביר יותר פשוט');
+ assert.match(out,/תשובה מספר 3/);
+ out=await speak(out,'שמור את השיחה בשם בדיקה');
+ assert.match(out,/נשמרה בשם בדיקה/);
+ home(await speak(out,'חזרה לתפריט'));
+ await keys('1111');
+ assert.match(await dictate('נושא לדוגמה'),/לאישור/);
+ await press('1');home(await press('8'));
+ assert.match(await keys('21'),/נושא לדוגמה/);
+ assert.match(await press('1'),/להקלטה/);
+ home(await press('8'));
+ await keys('411');assert.match(await dictate('הודעה ראשונה'),/הודעה ראשונה/);
+ await press('2');assert.match(await dictate('נוסח שני'),/נוסח שני/);
+ home(await press('8'));
+ assert.match(await keys('411'),/נוסח שני/);home(await press('8'));
+ assert.match(await keys('52'),/המינוי|ניסיון/);home(await press('8'));
+ assert.match(await keys('32'),/בדיקה/);
+ await press('1');out=await dictate('ועוד הסבר');
+ assert.match(out,/תשובה מספר 5/);
+ home(await speak(out,'חזרה לתפריט'));
+ assert.equal(sent.length,0);assert.equal(f.store.list('payment',id).length,0);
+ assert.equal(f.store.list('delivery',id).length,0);
+ assert.equal(f.store.list('draft',id)[0].answers.subject,'נושא לדוגמה');
+});
+test('approved unsent mail can resume with an explicit send after review',async t=>{
+ const {f,press,contact,sent,call}=await pilotMail(t);
+ const id=f.user.id,m=f.service.compose(id,contact.id,'הודעה שהמתינה');
+ f.service.approveMessage(m.id,id,true,m.revision);
+ await press('4');await press('1');
+ assert.match(await press('1'),/הודעה שהמתינה.*לשליחת ההודעה שאושרה/);
+ assert.equal(sent.length,0);
+ await press('1');await call();
+ assert.equal(sent.length,1);
+ assert.equal(f.store.get('message',m.id).status,'accepted_by_mail_server');
+});
+test('empty recording has a retry and a menu exit without spending or disconnecting',async t=>{
+ const {f,press}=await pilotMail(t);
+ await press('3');await press('1');
+ for(const key of ['', 'EMPTY','timeout','NO_RECORD']){
+   assert.match(await press('1'),/,record,/);
+   assert.match(await press(key),/לא התקבלה הקלטה/);
+ }
+ assert.match(await press('8'),/כותבים עתירה/);
+ assert.equal(f.store.list('usage',f.user.id).length,0);
+ assert.equal(f.store.list('audio',f.user.id).length,0);
+});
