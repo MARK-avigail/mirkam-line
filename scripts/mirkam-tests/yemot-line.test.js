@@ -982,3 +982,40 @@ test('caller hears caution before approving their own unverified legal reference
   assert.equal(d.answers.subject,undefined);
   assert.equal(d.pending.text,d.pending.original);
 });
+import {editBook} from '../../src/mirkam/phonebook.js';
+for(const scenario of ['ok','no approval','wrong account','revoked','changed','back','missing route','invalid route','expired'])test('phonebook 6 '+scenario,async t=>{
+ const f=setup(t),id=f.user.id,phone='0500000000',owner={role:'owner',actor:'owner'};
+ const edit=data=>editBook(f.store,id,owner,data);
+ if(scenario!=='no approval'){
+   edit({action:'grant',revision:0,confirm:true});
+   edit({action:'assign',revision:1,confirm:true,digit:'1',name:'מאיה',phone});
+ }
+ if(scenario==='expired')f.store.put('user',{...f.store.get('user',id),trialUntil:1,membership:'trial'});
+ if(scenario!=='missing route')process.env.YEMOT_VIP_ROUTES=JSON.stringify([{userId:scenario==='wrong account'?'other':id,approved:true,phone,folder:scenario==='invalid route'?'/123&x':'/321'}]);
+ const {press,call}=await memberFlow(t,f);
+ const main=await call();
+ if(['no approval','wrong account','missing route','invalid route','expired'].includes(scenario)){
+   assert.doesNotMatch(main,/ספר טלפונים/);
+   assert.doesNotMatch(await press('6'),/מאיה|go_to_folder/);return;
+ }
+ assert.match(main,/ספר טלפונים/);
+ const menu=await press('6');assert.match(menu,/מאיה/);assert.doesNotMatch(menu,/0500000000|321/);
+ if(scenario==='revoked')edit({action:'revoke',revision:2});
+ if(scenario==='changed')edit({action:'assign',revision:2,confirm:true,digit:'1',name:'אחר',phone:'0500000001'});
+ if(scenario==='ok'){
+   assert.doesNotMatch(await press('9'),/go_to_folder/);
+   assert.equal(await press('1'),'go_to_folder=/321');
+   assert.equal(f.store.list('call')[0].token,null);
+ }else assert.match(await press(scenario==='back'?'8':'1'),/כותבים עתירה/);
+});
+test('approved unsent mail can resume with an explicit send after review',async t=>{
+ const {f,press,contact,sent,call}=await pilotMail(t);
+ const id=f.user.id,m=f.service.compose(id,contact.id,'הודעה שהמתינה');
+ f.service.approveMessage(m.id,id,true,m.revision);
+ await press('4');await press('1');
+ assert.match(await press('1'),/הודעה שהמתינה.*לשליחת ההודעה שאושרה/);
+ assert.equal(sent.length,0);
+ await press('1');await call();
+ assert.equal(sent.length,1);
+ assert.equal(f.store.get('message',m.id).status,'accepted_by_mail_server');
+});
