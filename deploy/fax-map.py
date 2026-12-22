@@ -56,11 +56,46 @@ def health(container):
 def yn(value):
     return 'YES' if value else 'NO'
 
+# Only inspect fixed filenames, listening ports and process names inside the fax container.
+PROBE=r"""
+for root in /usr/ictcore /opt/ictcore /usr/share/ictcore /var/www/ictcore /var/www/html/ictcore /var/www/html /usr/local/ictcore /opt/ictfax/ictcore; do
+  api="$root/core/Api"
+  [ -f "$api/TransmissionApi.php" ] || continue
+  echo CORE
+  grep -qF 'POST /authenticate' "$api/Authenticate.php" && echo AUTH
+  grep -qF 'PUT /documents/$document_id/media' "$api/Message/DocumentApi.php" && echo UPLOAD
+  grep -qF 'GET /documents/$document_id/media' "$api/Message/DocumentApi.php" && echo DOWNLOAD
+  grep -qF 'POST /programs/$program_name' "$api/ProgramApi.php" && [ -f "$root/core/Program/Sendfax.php" ] && echo SEND_PROGRAM
+  grep -qF 'POST /transmissions/$transmission_id/send' "$api/TransmissionApi.php" && echo QUEUE
+  grep -qF 'GET /transmissions/$transmission_id/results' "$api/TransmissionApi.php" && echo RESULTS
+  grep -qF 'GET /faxes' "$api/TransmissionApi.php" && [ -f "$root/core/Program/Receivefax.php" ] && echo RECEIVE
+  break
+done
+for file in /proc/[0-9]*/comm; do
+  read -r name <"$file" || continue
+  case "$name" in freeswitch) echo FS;; asterisk) echo AST;; faxq) echo FAXQ;; esac
+done
+for pair in 0050:HTTP 01BB:TLS 1F90:HTTP_ALT 20FB:TLS_ALT; do
+  grep -Eq "^[ ]*[0-9]+: [0-9A-F]+:${pair%:*} [^ ]+ 0A " /proc/net/tcp /proc/net/tcp6 && echo "${pair#*:}"
+done
+echo COMPLETE
+"""
+
+def capabilities():
+    try:
+        flags=set(docker('exec',FAX,'sh','-c',PROBE).decode('ascii').splitlines())
+        if 'COMPLETE' not in flags:raise ValueError
+        for label,keys in [('API','CORE AUTH UPLOAD SEND_PROGRAM QUEUE RESULTS RECEIVE DOWNLOAD'),
+                           ('LOCAL','FS AST FAXQ HTTP TLS HTTP_ALT TLS_ALT')]:
+            print(label,*[k for k in keys.split() if k in flags] or ['UNCONFIRMED'])
+    except Exception:print('FAX_PROBE_INCOMPLETE')
+
 def report(app,fax):
     env=dict(x.split('=',1) for x in app['Config']['Env'] if '=' in x)
     print('APP',health(app),'ICTFAX',health(fax))
     print('ICTFAX_ENV',yn(any('ICTFAX' in k.upper() and v for k,v in env.items())),
           'SHARED_NETWORK',yn(set(app['NetworkSettings']['Networks'])&set(fax['NetworkSettings']['Networks'])))
+    if fax.get('State',{}).get('Running'):capabilities()
     print('ICTFAX_MOUNTS',len(fax.get('Mounts',[])))
     try:
         data=json.loads(docker('exec','-w','/app',APP,'node','--input-type=module','-e',SUMMARY))

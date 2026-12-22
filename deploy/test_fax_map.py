@@ -31,3 +31,15 @@ s.close();"""
         self.assertIn('APP_DETAIL_INCOMPLETE',str(p.call_args_list))
     def test_stopped(self):
         self.assertEqual(m['health']({'State':{'Running':False}}),'STOPPED')
+    def test_only_known_flags(self):
+        with patch.dict(m['capabilities'].__globals__,docker=lambda *a:b'CORE\nQUEUE\nSECRET\nHTTP\nCOMPLETE\n'),patch('builtins.print') as p:
+            m['capabilities']()
+        self.assertNotIn('SECRET',str(p.call_args_list))
+        p.assert_any_call('API','CORE','QUEUE')
+        p.assert_any_call('LOCAL','HTTP')
+    def test_incomplete(self):
+        with patch.dict(m['capabilities'].__globals__,docker=lambda *a:b'CORE\n'),patch('builtins.print') as p:
+            m['capabilities']()
+        p.assert_called_once_with('FAX_PROBE_INCOMPLETE')
+    def test_shell(self):
+        subprocess.run(['sh','-n','-c',m['PROBE']],check=True)
