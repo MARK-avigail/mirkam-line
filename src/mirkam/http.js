@@ -60,6 +60,12 @@ export function createMirkamServer(service){
       if(route.startsWith('/api/admin/')){
         const auth=staff(req,service),actor=auth.actor,suffix=route.slice(11);
         if(!permitted(auth.role,suffix))return send({ok:false,error:'אין הרשאה לתפקיד זה.'},403);
+        if(suffix==='line-access'){
+          if(auth.role!=='owner')return send({ok:false},403);
+          if(method==='POST')line.configure(data,actor);
+          else if(method!=='GET')return send({ok:false},405);
+          return send({ok:true,...line.overview(),inbox:familyInbox.status().configured,faxTrial:process.env.ICTFAX_TRIAL_ENABLED==='yes'});
+        }
         if(suffix==='voice-health'&&method==='GET'){if(auth.role!=='owner')return send({ok:false,error:'נדרשת הרשאת בעלת המערכת.'},403);return send({ok:true,...callHealth(service.store)});}
         if(suffix==='session'&&method==='POST')return send({ok:true});
         if(suffix==='live-voice'){
@@ -199,6 +205,8 @@ export function createMirkamServer(service){
             const grant=service.store.get('voice-test','single'),pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
             const assigned=grant?.userId===account.id&&grant.until>Date.now();
             const eligible=/^\d{6}$/.test(pilot||'')&&account.code!==pilot&&account.active&&!account.oversight&&service.membership(account.id).status!=='expired';
+            result.courtNames=service.destinations().filter(d=>d.prisons?.includes(account.prison)).map(d=>d.name);
+            result.subscription=service.membership(account.id,{includeInactive:true}).status;
             if(eligible||assigned)result.voiceTest={eligible,until:assigned?grant.until:0,revision:assigned?grant.revision:0};
           }
           if(auth.role==='owner')for(const [key,kind] of [['drafts','draft'],['messages','message'],['conversations','conversation'],['deliveries','delivery']])result[key]=service.store.list(kind,account.id);
@@ -233,6 +241,8 @@ export function createMirkamServer(service){
           const selected=courtFaxes().find(item=>item.source===data.source);
           if(!selected||data.confirmed!==true||!Array.isArray(data.prisons)||!data.prisons.length)
             return send({ok:false,error:'יש לבחור מזכירות, לציין בית סוהר ולאשר את ההתאמה.'},400);
+          if(service.destinations().some(d=>d.fax===selected.fax&&d.name===selected.name&&data.prisons.some(x=>d.prisons?.includes(String(x).trim()))))
+            return send({ok:false,error:'המזכירות כבר משויכת לאחד מבתי הסוהר שנבחרו.'},409);
           const item=service.setDestination({name:selected.name,fax:selected.fax,verifiedSource:selected.source,prisons:data.prisons},actor);
           return send({ok:true,item});
         }
@@ -290,7 +300,7 @@ export function createMirkamServer(service){
         if(suffix==='audit'&&method==='GET')return send({ok:true,items:service.store.list('audit')});
         if(suffix==='tickets'&&method==='GET')return send({ok:true,items:service.store.list('ticket')});
         if(suffix==='line'&&method==='GET')return send({ok:true,branches:BRANCHES,channel:'telephone',liveVerified:false});
-        if(suffix==='status'&&method==='GET')return send({ok:true,aiConfigured:Boolean(process.env.OPENAI_API_KEY),emailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&[465,587].includes(Number(process.env.SMTP_PORT||587))),voiceConfigured:Boolean((process.env.TWILIO_AUTH_TOKEN&&/^https:\/\//.test(process.env.BASE_URL||''))||process.env.VOICE_ELEMENTS_BRIDGE_TOKEN?.length>=32),faxConfigured:Boolean(service.providers.supports?.('fax')),paymentConfigured:false,liveVerified:false});
+        if(suffix==='status'&&method==='GET')return send({ok:true,...(auth.role==='owner'?{lineAccess:{...line.overview(),inbox:familyInbox.status().configured,faxTrial:process.env.ICTFAX_TRIAL_ENABLED==='yes'}}:{}),aiConfigured:Boolean(process.env.OPENAI_API_KEY),emailConfigured:Boolean(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS&&[465,587].includes(Number(process.env.SMTP_PORT||587))),voiceConfigured:Boolean(line.memberConfigured()||(process.env.TWILIO_AUTH_TOKEN&&/^https:\/\//.test(process.env.BASE_URL||''))||process.env.VOICE_ELEMENTS_BRIDGE_TOKEN?.length>=32),faxConfigured:Boolean(service.providers.supports?.('fax')),paymentConfigured:false,liveVerified:false});
         const match=suffix.match(/^users\/([a-f0-9-]+)\/(reset|status)$/);if(match&&method==='POST')return send({ok:true,result:match[2]==='reset'?service.identity.reset(match[1],actor):service.identity.suspend(match[1],data.active,actor)});
         throw Error('פעולת ניהול לא מוכרת.');
       }

@@ -1138,3 +1138,36 @@ test('temporary subscriber grant allows voice but keeps pilot mail private and e
  assert.doesNotMatch(await press('3'),/שיחה חדשה/);
  assert.match(await press('1'),/עדיין לא זמינה/);
 });
+
+test('consolidated owner settings separate regular speech from pilot mail and never enable filing',async t=>{
+ const f=setup(t);enableMemberMenu();
+ const regular=f.service.identity.register({name:'רגיל',identity:'987654321',prison:'אחר',prisonerNumber:'456',freeMembership:true},'owner');
+ process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+ process.env.YEMOT_LINE_AUDIO_DIR='/98';process.env.YEMOT_LINE_AUDIO_TOKEN='z'.repeat(45);
+ f.service.providers.transcribe=async()=> 'בדיקה';
+ f.service.providers.familyMail=async()=>assert.fail('unexpected mail');
+ f.service.providers.supports=()=>true;
+ const build=()=>createYemotLine(f.service,{workflows:true,delivery:true});
+ const line=build();
+ const change=(key,enable,revision)=>line.configure({key,enable,confirmed:true,revision},'owner');
+ assert.equal(line.overview().member,true);
+ assert.equal(line.overview().regular,1);assert.equal(line.overview().regularAudio,false);
+ assert.throws(()=>change('mail',true,0));
+ f.service.approveContact(f.user.id,{name:'משפחה',email:'family@example.test'},'owner');
+ change('mail',true,0);
+ assert.equal(build().overview().pilotMail,true);
+ assert.throws(()=>change('members',true,0));
+ change('members',true,1);
+ const r=build().overview();
+ assert.ok(r.regularAudio&&r.pilotMail);assert.ok(!r.petitionFax&&!r.petitionEmail);
+ const form=new URLSearchParams();
+ let response=await line.handle('joined',form,true);
+ const press=async d=>{form.set(field(response),d);response=await line.handle('joined',form,true);return response;};
+ await press(regular.user.code);assert.match(await press(regular.pin),/מדברים עם ליין/);
+ assert.match(await press('4'),/טיוטה.*ללא שליחה/);
+ await press('8');change('members',false,2);
+ assert.doesNotMatch(await press('3'),/שיחה חדשה/);
+ assert.equal(line.overview().pilotMail,true);
+ change('mail',false,3);assert.equal(line.overview().pilotMail,false);
+ assert.equal(f.store.list('delivery').length,0);
+});

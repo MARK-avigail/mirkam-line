@@ -2,7 +2,7 @@
 import json, subprocess, sys
 from pathlib import Path
 
-TEST='329d74c3575c8f51925e74bf3e0aba03acdcb2af'
+TEST='71a29afb8c0c1c34c33cb393f70788a651e02197'
 HELPER='cf0f2116fcbc78ba23cb84060e5915029247f521'
 FIELDS='MEMBER PILOT AUDIO ORDINARY_AUDIO PETITION_SEND MAIL_SMTP MAIL_SEND INBOX FAX_SEND FAX_TRIAL VIP PILOT_ACTIVE PILOT_COURT PILOT_CONTACT EXTRA_AUDIO'.split()
 COUNTS='regular withCourt withContact'.split()
@@ -28,9 +28,10 @@ try{
  const PILOT=code!==undefined,at=e.YEMOT_LINE_AUDIO_TOKEN;
  const AUDIO=MEMBER&&e.YEMOT_MEMBER_WORKFLOWS==='yes'&&!!e.OPENAI_API_KEY?.trim()&&typeof p.transcribe==='function'&&
   /^\/[1-9]\d{0,5}(?:\/\d{1,6})*$/.test(e.YEMOT_LINE_AUDIO_DIR||'')&&/^[a-zA-Z0-9_.=-]{25,512}$/.test(at||'')&&![...secrets,key].includes(at);
- const ORDINARY_AUDIO=AUDIO&&!PILOT,PETITION_SEND=ORDINARY_AUDIO&&e.YEMOT_MEMBER_DELIVERY==='yes';
+ const policy=s.get('line-access','owner'),current=PILOT&&policy?.pilot===code;
+ const ORDINARY_AUDIO=AUDIO&&(!PILOT||(current&&policy.members===true)),PETITION_SEND=AUDIO&&!PILOT&&e.YEMOT_MEMBER_DELIVERY==='yes';
  const MAIL_SMTP=!!p.supports('email');
- const MAIL_SEND=MAIL_SMTP&&(PETITION_SEND||(AUDIO&&PILOT&&e.YEMOT_PILOT_FAMILY_MAIL==='yes'));
+ const MAIL_SEND=MAIL_SMTP&&(PETITION_SEND||(AUDIO&&PILOT&&(current?policy.mail===true:e.YEMOT_PILOT_FAMILY_MAIL==='yes')));
  const INBOX=createFamilyInbox(app).status().configured;
  const FAX_SEND=PETITION_SEND&&!!p.supports('fax');
  const FAX_TRIAL=e.ICTFAX_TRIAL_ENABLED==='yes'&&['API_URL','API_TOKEN','ACCOUNT_ID','TRIAL_NUMBER','TRIAL_ID'].every(k=>!!e['ICTFAX_'+k]);

@@ -56,10 +56,54 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   // Deployment must opt in separately to capture and delivery. Never accept flags from a caller.
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
+  const subscribed=u=>u.membership==='free'||u.paidUntil>Date.now()||u.trialUntil>Date.now();
+  const scoped=/^\d{6}$/.test(pilot||'');
+  function settings(){
+    const saved=store.get('line-access','owner');
+    const same=scoped&&saved?.pilot===pilot;
+    return {revision:saved?.revision||0,members:same&&saved.members===true,
+      mail:scoped&&(same&&typeof saved.mail==='boolean'?saved.mail:process.env.YEMOT_PILOT_FAMILY_MAIL==='yes')};
+  }
+  function memberConfigured(){
+    const e=process.env,key=e.YEMOT_MEMBER_MENU_TOKEN;
+    return e.YEMOT_MEMBER_MENU_ENABLED==='yes'&&/^[a-f0-9]{64}$/.test(key||'')&&
+      e.YEMOT_LINE_TEST_ENABLED!=='yes'&&!e.YEMOT_LINE_TEST_USER_ID&&!e.MIRKAM_ENTRY_PROMPT?.trim()&&
+      ![e.YEMOT_LINE_TOKEN,e.YEMOT_LINE_AUDIO_TOKEN,e.YEMOT_PILOT_TOKEN,e.YEMOT_BRIDGE_TOKEN,e.YEMOT_API_TOKEN,e.VOICE_ELEMENTS_BRIDGE_TOKEN,e.MIRKAM_ADMIN_TOKEN].includes(key);
+  }
+  function overview(){
+    const policy=settings(),member=memberConfigured(),audio=member&&interactive;
+    const users=store.list('user').filter(u=>u.active&&!u.oversight&&subscribed(u));
+    const primary=users.find(u=>u.code===pilot),regular=users.filter(u=>u!==primary);
+    const prisons=new Set(service.destinations().flatMap(t=>t.prisons||[]));
+    const grant=store.get('voice-test','single');
+    const extra=regular.find(u=>grant?.userId===u.id&&grant.pilot===pilot&&grant.until>now());
+    return {policy,scoped,member,audio,regular:regular.length,regularAudio:audio&&(pilot===undefined||policy.members),
+      missingCourt:regular.filter(u=>!prisons.has(u.prison)).length,
+      pilotId:primary?.id,extraId:extra?.id,pilotCourt:!!primary&&prisons.has(primary.prison),
+      pilotContact:!!primary&&service.contacts(primary.id).length>0,
+      pilotMail:!!(primary&&audio&&mailReady(primary.id)),smtp:!!service.providers.supports?.('email'),
+      petitionFax:!!(send&&service.providers.supports?.('fax')),petitionEmail:!!(send&&service.providers.supports?.('email')),
+      vip:BRANCHES.some(b=>b.digit==='6')};
+  }
+  function configure(data,actor){
+    if(!scoped||!['mail','members'].includes(data?.key)||typeof data.enable!=='boolean'||data.confirmed!==true)
+      throw Error('נדרש אישור מפורש לשינוי הגדרה אחת.');
+    return store.atomic(()=>{
+      const state=overview();
+      if(data.revision!==state.policy.revision)throw Error('ההגדרות השתנו. יש לרענן את המסך.');
+      if(data.enable&&(!state.audio||!state.pilotId||
+         (data.key==='mail'&&(!state.smtp||!state.pilotContact||typeof service.providers.familyMail!=='function'))||
+         (data.key==='members'&&!state.regular)))throw Error('חסרה הגדרה או הרשאה. בדקו את מצב הקו.');
+      const prev=store.get('line-access','owner');
+      const next={id:'owner',pilot,mail:state.policy.mail,members:state.policy.members,[data.key]:data.enable};
+      if(prev)store.put('line-access',{...prev,...next});else store.create('line-access','staff',next);
+      store.audit(actor,'line.'+data.key+(data.enable?'.enabled':'.disabled'),'owner');
+    });
+  }
   const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true||s.voiceTest===true);
   const send=interactive&&delivery===true&&pilot===undefined;
   // A separate owner opt-in for family mail never enables petition delivery.
-  const mailReady=uid=> (send||(interactive&&/^\d{6}$/.test(pilot||'')&&uid&&identity.user(uid).code===pilot&&process.env.YEMOT_PILOT_FAMILY_MAIL==='yes'))&&
+  const mailReady=uid=> (send||(interactive&&/^\d{6}$/.test(pilot||'')&&uid&&identity.user(uid).code===pilot&&settings().mail))&&
     typeof service.providers.familyMail==='function'&&service.providers.supports?.('email')===true;
   const available=(s,branch,digit)=>readOnly(branch,digit)||(canRecord(s)&&(
     (['1','3'].includes(branch)&&['1','2'].includes(digit))||
@@ -136,7 +180,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
          (s.uid && s.uid!==user.id)||!phases.has(c.phase))fail();
       s.pilot=/^\d{6}$/.test(pilot||'')&&user.code===pilot;
       const grant=!s.pilot&&/^\d{6}$/.test(pilot||'')&&store.get('voice-test','single');
-      s.voiceTest=grant?.userId===user.id&&grant.pilot===pilot&&grant.until>now()&&service.membership(user.id).status!=='expired';
+      s.voiceTest=!s.pilot&&scoped&&((grant?.userId===user.id&&grant.pilot===pilot&&grant.until>now())||settings().members)
+        &&subscribed(user);
       if(!canRecord(s)&&!['main','branch','family-inbox'].includes(c.phase))fail();
       s.uid=user.id;
       return user;
@@ -440,5 +485,5 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     }).finally(()=>{s.pending=null;});
     return s.pending;
   }
-  return {handle,purge,clear(){for(const s of active.values())close(s);}};
+  return {handle,purge,overview,configure,memberConfigured,clear(){for(const s of active.values())close(s);}};
 }

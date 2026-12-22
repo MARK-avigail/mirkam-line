@@ -124,3 +124,33 @@ test('owner can grant one active regular caller a revocable one day voice test',
  const account=store.get('user',v.user.id);store.put('user',{...account,trialUntil:1});
  assert.equal((await set(v,grant)).status,400);
 });
+test('consolidated readiness rejects non-owner, missing prerequisites and caller overrides',async t=>{
+ const {server,service,store}=fixture(t);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ const route='/api/admin/line-access';
+ for(const method of ['POST','GET'])assert.equal((await request(server,route,{method,token})).status,403);
+ const response=await request(server,route,{token:admin});
+ assert.equal(response.status,200);
+ assert.equal(response.body.regular,0);
+ for(const key of ['members','mail','fax','pilot']){
+  const body={key,enable:true,confirmed:true,revision:0};
+  assert.equal((await request(server,route,{token:admin,method:'POST',body})).status,400);
+ }
+ assert.equal(store.list('line-access').length,0);
+});
+test('owner readiness includes court coverage without leaking it to staff or duplicating a destination',async t=>{
+ const {service,server}=fixture(t);
+ const {user}=enroll(service);
+ const owner=path=>request(server,'/api/admin/'+path,{token:admin});
+ const account='users/'+user.id;
+ assert.deepEqual((await owner(account)).body.courtNames,[]);
+ const {source,name}=(await owner('court-faxes')).body.items[0];
+ const save=()=>request(server,'/api/admin/destinations',{token:admin,method:'POST',body:{source,prisons:[user.prison],confirmed:true}});
+ assert.equal((await save()).status,200);assert.equal((await save()).status,409);
+ assert.deepEqual((await owner(account)).body.courtNames,[name]);
+ assert.equal((await owner('status')).body.lineAccess.missingCourt,0);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ assert.equal((await request(server,'/api/admin/status',{token})).body.lineAccess,undefined);
+});

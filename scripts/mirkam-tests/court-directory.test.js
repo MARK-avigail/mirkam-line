@@ -39,3 +39,35 @@ test('owner dossier voice grant prompts for approval and supports cancellation',
  await action('ביטול בדיקת דיבור');
  assert.deepEqual(sent.map(x=>x.enable),[true,false]);
 });
+test('readiness separates SMTP from delivery and asks before opening voice access',async()=>{
+ const posts=[];
+ const u=ui(async(url,opts)=>{
+  if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
+
+  if(opts.method==='POST')posts.push(JSON.parse(opts.body));
+  return json({ok:true,lineAccess:{policy:{mail:false,members:false,revision:0},scoped:true,member:true,audio:true,pilotId:'a',regular:1,missingCourt:1,pilotContact:true,smtp:true}});
+ });
+ await u.submit('staff-login-form');await u.click('admin-status');
+ assert.match(u.text('admin-pane'),/טיוטות בלבד/);
+ assert.match(u.text('admin-pane'),/נדרש שיוך/);
+ const toggle=u.all.find(n=>n.textContent==='פתיחת דיבור לכל המנויים הפעילים');
+ u.window.confirm=()=>false;await toggle.onclick();assert.equal(posts.length,0);
+ u.window.confirm=()=>true;await toggle.onclick();assert.deepEqual(posts,[{key:'members',enable:true,confirmed:true,revision:0}]);
+});
+test('owner uses the prison from the dossier without retyping for an unverified court',async()=>{
+ const posts=[];
+ const u=ui(async(url,opts)=>{
+  if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
+  if(url==='/api/admin/court-faxes')return json({ok:true,items:[{name:'בדיקה',fax:'0747937807',source:'https://www.gov.il/he/example'}]});
+  if(opts.method==='POST')posts.push(JSON.parse(opts.body));
+  return json({ok:true,user:{id:'a',name:'דוגמה',prison:'מקום לדוגמה'},subscription:'trial',courtNames:[]});
+ });
+ await u.submit('staff-login-form');
+ await (await import('node:vm')).runInContext("openUser('a')",u.context);
+ const press=t=>u.all.findLast(b=>b.textContent===t).onclick();
+ await press('בחירת בית משפט לבית הסוהר');await press('בדיקה · 074-7937807');
+ const field=t=>u.all.findLast(n=>n.tag==='label'&&n.textContent.startsWith(t)).children[0];
+ assert.ok(field('בתי סוהר').readOnly);assert.equal(field('בתי סוהר').value,'מקום לדוגמה');
+ await press('שמירה');assert.equal(posts.length,0);
+ field('בדקתי').checked=true;await press('שמירה');assert.deepEqual(posts[0].prisons,['מקום לדוגמה']);
+});
