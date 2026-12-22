@@ -51,7 +51,8 @@ class Relay(unittest.TestCase):
         f={'BridgeToken':'b'*64,'ApiCallId':'test'}
         self.send(dict(f,BridgeToken='a'*64),403)
         greeting=self.send(f)
-        self.assertIn('תפריט מידע בלבד',greeting)
+        self.assertIn('ברוכים הבאים למרקם ליין',greeting)
+        self.assertIn('שש הספרות של קוד המשתמש',greeting)
         pin=self.press(f,greeting,self.code)
         self.assertIn('הקוד האישי',pin)
         menu=self.press(f,pin,self.pin)
