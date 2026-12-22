@@ -79,17 +79,18 @@ def audit_entry(read, original, payload, verify):
     report('ENTRY_CHECK_COMPLETE_NO_ROUTING_CHANGE')
 
 def probe(h, token, strict=False):
+    current='t-ברוכים הבאים למרקם ליין.t-לכניסה, הקישו את שש הספרות של קוד המשתמש.t-להצטרפות או לעזרה בכניסה, הקישו תשע וסולמית'
     form = {'ApiCallId':'verify-'+secrets.token_hex(16), 'BridgeToken':token}
     def send():
         return h['https']('POST', h['PATH'], None, form)
     try:
         code, mime, body = send()
         require(code == 200 and mime.startswith('text/plain') and body.startswith(b'read=t-')
-                and 'תפריט מידע בלבד'.encode() in body and re.search(rb'=ML[a-f0-9]{20},no,6,(?:6,30,No|1,10,No,no,no,,,1,Ok,EMPTY,)$', body),
+                and ('תפריט מידע בלבד'.encode() in body or body.startswith(('read='+current+'=').encode())) and re.search(rb'=ML[a-f0-9]{20},no,6,(?:6,30,No|1,10,No,no,no,,,1,Ok,EMPTY,)$', body),
                 'PROMPT_UNAVAILABLE')
         if strict:
             greeting = body.split(b'=',2)[1].decode()
-            require(greeting in (
+            require(greeting in (current,
                 't-שלום, הגעתם למרקם ליין, זהו תפריט מידע בלבד, הקישו עכשיו את שש הספרות של קוד המשתמש, ללא סולמית',
                 't-שלום, הגעתם למרקם ליין.t-זהו תפריט מידע בלבד.t-הקישו את שש הספרות של קוד המשתמש, ללא סולמית'
             ), 'GREETING_DIFFERS')
