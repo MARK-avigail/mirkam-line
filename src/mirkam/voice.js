@@ -29,7 +29,7 @@ function membershipSpeech(service,uid){
 }
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const say=s=>`<Say language="he-IL" voice="${escape(process.env.TWILIO_TTS_VOICE||'Google.he-IL-Standard-A')}">${escape(s)}</Say>`;
-const deliveryStatus=status=>({accepted_by_mail_server:'שרת המייל קיבל את המסמכים. המסירה לנמען עדיין לא אומתה.',accepted_by_fax_provider:'ספק הפקס קיבל את המסמכים. המסירה עדיין בבדיקה.',fax_delivered:'ספק הפקס אישר מסירה.',fax_failed:'הפקס לא נמסר. יש לפנות למשרד.',delivery_unknown:'מצב המשלוח בבירור מול המשרד.',sending:'המשלוח בטיפול.'}[status]||'מצב המשלוח ייבדק במשרד.');
+const deliveryStatus=status=>({accepted_by_mail_server:'שרת המייל קיבל את המסמכים. המסירה לנמען עדיין לא אומתה.',accepted_by_fax_provider:'ספק הפקס קיבל את המסמכים. המסירה עדיין בבדיקה.',fax_delivered:'הפקס נמסר למכשיר היעד. יש לוודא עם המזכירות שהמסמך נקלט בתיק.',fax_failed:'הפקס לא נמסר. יש לפנות למשרד.',delivery_unknown:'מצב המשלוח בבירור מול המשרד.',sending:'המשלוח בטיפול.'}[status]||'מצב המשלוח ייבדק במשרד.');
 const redirect=()=>'<Redirect method="POST">/voice/step</Redirect>';
 const gatherXml=(text,digits=1)=>`<Gather numDigits="${digits}" finishOnKey="#" action="/voice/step" method="POST" timeout="${digits===6?30:12}">${say(text)}</Gather>${redirect()}`;
 export function validVoiceSignature(url,body,signature,secret){if(!secret||typeof signature!=='string')return false;const text=url+Object.keys(body).sort().map(k=>k+body[k]).join(''),expected=createHmac('sha1',secret).update(text).digest('base64');const a=Buffer.from(expected),b=Buffer.from(signature);return a.length===b.length&&timingSafeEqual(a,b);}

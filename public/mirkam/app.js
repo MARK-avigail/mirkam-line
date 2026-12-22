@@ -245,7 +245,7 @@ function openContactForm(id){
  adminForm('אישור איש קשר למשתמש שנבחר',[['name','שם איש קשר'],['email','כתובת מייל','email']],async data=>{await api('admin/users/'+id+'/contacts','POST',data,true);await openUser(id,'contacts');});
  button('ביטול וחזרה לתיק המשתמש',()=>openUser(id,'contacts'),$('admin-pane'));
 }
-function mailStatus(value){return ({review:'ממתינה לאישור תוכן ונמען',approved:'מאושרת לשליחה',sending:'בתהליך שליחה',accepted_by_mail_server:'התקבלה אצל שרת המייל — הגעה לתיבה טרם אומתה',delivery_unknown:'מצב השליחה אינו ודאי — יש לבדוק לפני ניסיון נוסף',received:'הודעה שהתקבלה',accepted_by_fax_provider:'הפקס התקבל אצל הספק — המסירה טרם אושרה',fax_delivered:'ספק הפקס אישר מסירה',fax_failed:'שידור הפקס נכשל — אין שליחה חוזרת אוטומטית'})[value]||value;}
+function mailStatus(value){return ({review:'ממתינה לאישור תוכן ונמען',approved:'מאושרת לשליחה',sending:'בתהליך שליחה',accepted_by_mail_server:'התקבלה אצל שרת המייל — הגעה לתיבה טרם אומתה',delivery_unknown:'מצב השליחה אינו ודאי — יש לבדוק לפני ניסיון נוסף',received:'הודעה שהתקבלה',accepted_by_fax_provider:'הפקס התקבל אצל הספק — המסירה טרם אושרה',fax_delivered:'הפקס נמסר למכשיר היעד. יש לוודא קליטה בתיק מול המזכירות',fax_failed:'שידור הפקס נכשל — אין שליחה חוזרת אוטומטית'})[value]||value;}
 function composeAdminMail(userId,contacts){
  const p=$('admin-pane');clearCredentials();p.replaceChildren(node('h2','כתיבת הודעה מתוך תיק המשתמש'));
  const available=contacts.filter(c=>c.active&&c.approved);
