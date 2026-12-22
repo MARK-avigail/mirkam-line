@@ -11,6 +11,7 @@ LINE='20ad9a94c4592529568deafda944322b320ea346'
 BROWSE='3e9a48635d0b20565fb075608fc1fba96a913e41'
 LEGAL='c3300d3dc7c1887aad9bfed20386ec99f2b24cc2'
 ASK='2cea0b183e3c37c2c783c5fb7a7f56f4820db059'
+HASH='043abd5b3383a776248c3ec0f37498f3b34e27e2'
 FILES=['src/mirkam/voice.js','src/mirkam/yemot.js','src/mirkam/yemot-line.js','src/mirkam/providers.js']
 
 def report(log):
@@ -134,31 +135,31 @@ def update(m):
     mark('APP_IMAGE')
     current={f:m['isolated'](base,'cat /app/'+f) for f in FILES}
     mark('GIT_VERSIONS')
-    previous,target=files(LEGAL,FILES),files(ASK,FILES)
-    rev=ASK
+    previous,target=files(ASK,FILES),files(HASH,FILES)
+    rev=HASH
     action=''
     if current==target:
-        print('ASK_INSTALLED')
+        print('HASH_INSTALLED')
         try:report(m['docker']('logs','--tail','250',old))
         except Exception:print('TIMINGS_UNAVAILABLE')
-        action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to LEGAL: ')
+        action=confirm('Enter to keep, WEB for one paid public search test, or RESTORE when idle to revert to ASK: ')
         if action=='WEB':return probe(m)
         if action!='RESTORE':return
-        rev,target=LEGAL,previous
-    else:check(current in (previous,files(DIRECT,FILES),files(LINE,FILES),files(BROWSE,FILES)),'LEGAL_VERSION_REVIEW')
+        rev,target=ASK,previous
+    else:check(current in (previous,files(LEGAL,FILES),files(DIRECT,FILES),files(LINE,FILES),files(BROWSE,FILES)),'ASK_VERSION_REVIEW')
     mark('BUILD')
     image=m['build'](base,target,files(rev,m['TESTS']))
     print('ISOLATED_TESTS_OK')
-    if rev==ASK:
-        action=confirm('When idle only. Paid web search and optional carrier speech. Type ASK to install, or WEB to install and run one paid public test: ')
-        if action not in ('ASK','WEB'):
+    if rev==HASH:
+        action=confirm('When idle only. Hash to finish each recording. Brief restart. Type HASH to install, or WEB to install and run one paid public test: ')
+        if action not in ('HASH','WEB'):
             print('NO_SERVICE_CHANGE')
             return
     mark('PRE_INSTALL')
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     mark('INSTALL')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('ASK_INSTALLED_ROUTING_UNCHANGED' if rev==ASK else 'LEGAL_RESTORED_ROUTING_UNCHANGED',flush=True)
+    print('HASH_INSTALLED_ROUTING_UNCHANGED' if rev==HASH else 'ASK_RESTORED_ROUTING_UNCHANGED',flush=True)
     if action=='WEB':probe(m)
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
