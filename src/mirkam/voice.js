@@ -228,7 +228,7 @@ export function createVoice(service,transport={}){
             if(c.phase==='draft-list')next={draftId:chosen.id,phase:'draft',reviewIndex:0,reviewHash:null,reviewCompleted:false,presentedReview:null,courtPage:0};
             else if(c.phase==='conversation-list')next={conversationId:chosen.id,phase:'chat',speech:null};
             else{
-              const draft=store.list('message',uid).find(m=>m.direction==='outgoing'&&m.status==='review'&&m.contactId===chosen.id&&m.contactRevision===chosen.revision);
+              const draft=store.list('message',uid).find(m=>m.direction==='outgoing'&&['review','approved'].includes(m.status)&&m.contactId===chosen.id&&m.contactRevision===chosen.revision);
               next={contactId:chosen.id,contactRevision:chosen.revision,phase:draft?'family-review':'family-compose',messageId:draft?.id||null,messagePresented:null,mailPart:0,speech:null};
             }
             c=save({...c,...next,shownItems:null});out=redirect();
@@ -367,23 +367,23 @@ export function createVoice(service,transport={}){
           const canSend=service.membership(uid).status!=='expired'&&(transport.familyDelivery?transport.familyDelivery():true);
           const parts=reviewSegments(m.text),stamp=m.id+'@'+m.revision;
           let part=c.messagePresented===stamp?Math.min(c.mailPart||0,parts.length-1):0;
-          if(!contact.active||!contact.approved||contact.revision!==m.contactRevision||m.contactId!==c.contactId||m.status!=='review'||m.direction!=='outgoing'){
+          if(!contact.active||!contact.approved||contact.revision!==m.contactRevision||m.contactId!==c.contactId||!['review','approved'].includes(m.status)||m.direction!=='outgoing'){
             c=save({...c,phase:'main',messagePresented:null,speech:'פרטי ההודעה השתנו. לא בוצעה שליחה נוספת.'});out=redirect();
           }else if(digit==='1'&&c.messagePresented===stamp&&part===parts.length-1&&canSend&&c.mailOffered){
-            const approved=service.approveMessage(m.id,uid,true,m.revision);
+            const approved=m.status==='approved'?m:service.approveMessage(m.id,uid,true,m.revision);
             c=job(c,'family-mail',async()=>{
               validate();
               await service.sendMessage(approved.id,uid,approved.revision);
               return {phase:'main',messagePresented:null,speech:'שרת המייל קיבל את ההודעה. זו אינה הוכחת קריאה.'};
             });out=redirect();
-          }else if(digit==='2'&&c.messagePresented===stamp){
+          }else if(digit==='2'&&m.status==='review'&&c.messagePresented===stamp){
             c=save({...c,phase:'family-compose',editMessageRevision:m.revision,messagePresented:null,speech:null});out=redirect();
           }else{
             if(digit==='1'&&c.messagePresented===stamp&&part<parts.length-1)part++;
             const last=part===parts.length-1;
             c=save({...c,messagePresented:stamp,mailPart:part,mailOffered:last&&canSend});
-            const action=!last?'להמשך הקישו אחת':canSend?'לאישור ושליחה הקישו אחת':'הטיוטה נשמרה, השליחה אינה זמינה כרגע';
-            out=gather(`מייל עבור ${contact.name}, ${parts[part]}, ${action}, להקלטה מחדש שתיים, לשמיעה חוזרת שלוש, לשמירה בלי שליחה שמונה.`);
+            const action=!last?'להמשך הקישו אחת':canSend?(m.status==='approved'?'לשליחת ההודעה שאושרה הקישו אחת':'לאישור ושליחה הקישו אחת'):'הטיוטה נשמרה, השליחה אינה זמינה כרגע';
+            out=gather(`מייל עבור ${contact.name}, ${parts[part]}, ${action}, ${m.status==='review'?'להקלטה מחדש שתיים, ':''}לשמיעה חוזרת שלוש, לשמירה בלי שליחה שמונה.`);
           }
         }else{c=save({...c,phase:'main'});out=redirect();}
         if(c.error){out=say(c.error)+out;c=save({...c,error:null});}
