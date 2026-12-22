@@ -84,3 +84,22 @@ test('court directory is owner-only, opt-in, and binds the saved number to its s
  assert.equal(item.name,name);assert.equal(item.fax,'0747937807');assert.equal(item.verifiedSource,source);
  assert.equal(service.destinations().length,1);
 });
+test('only owner sees the enabled fax trial and credentials stay on server',async t=>{
+ const {server,service}=fixture(t);
+ const keys={ICTFAX_TRIAL_ENABLED:'yes',ICTFAX_TRIAL_ID:'testcase',ICTFAX_TRIAL_NUMBER:'+12025550100',ICTFAX_API_URL:'https://test.invalid/api',ICTFAX_ACCOUNT_ID:'2',ICTFAX_API_TOKEN:'test-secret-only'};
+ for(const key of Object.keys(keys)){
+  const before=process.env[key];
+  t.after(()=>{if(before===undefined)delete process.env[key];else process.env[key]=before;});
+ }
+ const url='/api/admin/fax-trial';
+ process.env.ICTFAX_TRIAL_ENABLED='no';
+ assert.equal((await request(server,url,{token:admin})).status,409);
+ Object.assign(process.env,keys);
+ const support=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(support.id,support.password);
+ assert.equal((await request(server,url,{token})).status,403);
+ const trial=await request(server,url,{token:admin});
+ assert.equal(trial.body.status,'ready');assert.doesNotMatch(trial.text,/test-secret-only|test\.invalid/);
+ assert.equal((await request(server,url+'/send',{method:'POST',token:admin,body:{confirmed:true}})).status,400);
+ assert.equal(service.store.list('fax-trial').length,0);
+});

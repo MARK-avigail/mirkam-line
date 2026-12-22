@@ -36,6 +36,7 @@ test('inbound fixture must match account, direction, result and file signature',
   assert.equal(method,'GET');
   if(path==='/transmissions/3')return {...tx,account_id,direction:'inbound'};
   if(path==='/transmissions/3/results')return rows;
+  if(path==='/transmissions/3/spools')return [{transmission_id:3,spool_id:9}];
   assert.equal(path,'/documents/8/media');return {mime:'application/pdf',content:Buffer.from(body)};
  },options).readSample(3);
  assert.equal((await sample(2,'%PDF-fixture')).mime,'application/pdf');

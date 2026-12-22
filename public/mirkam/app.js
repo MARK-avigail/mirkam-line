@@ -310,16 +310,51 @@ async function downloadIncomingFax(item){
  const blob=await api('admin/fax-inbox/'+item.id+'/file','GET',undefined,true,true),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='received-fax.'+(item.mime==='application/pdf'?'pdf':'tiff');a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
+async function showFaxTrial(){
+ const result=await api('admin/fax-trial','GET',undefined,true);
+ const p=$('admin-pane');
+ const label={ready:'מוכן לבדיקה',preparing:'ההכנה החלה. אם היא נקטעה, יש לבדוק את המצב בשרת.',
+  not_sent:'ההכנה נעצרה לפני שידור',delivery_unknown:'השידור דורש בירור. אין לשלוח שוב.',
+  accepted_by_fax_provider:'השידור בטיפול. המסירה טרם אומתה.',
+  fax_failed:'השידור נכשל',fax_delivered:'הספק אישר מסירת עמוד אחד. בדקו שהעמוד התקבל וקריא.'};
+ p.replaceChildren(node('h2','בדיקת פקס'),node('p',label[result.status]||'מצב לא ידוע'));
+ const check=node('p');
+ button('בדיקת גישה לחשבון ללא שידור',async()=>{
+  check.textContent='';
+  await api('admin/fax-trial/check','POST',{},true);
+  check.textContent='החשבון זוהה. הרשאות השידור והמסירה עדיין דורשות בדיקה.';
+ },p);
+ p.append(check);
+ if(result.providerId)p.append(node('p','מזהה שידור '+result.providerId));
+ if(result.status==='ready'){
+  p.append(node('p','עמוד דמה אחד ללא מידע אישי. ייתכן חיוב. יש לוודא שהיעד בשליטתך.'));
+  const number=node('strong',result.number);number.dir='ltr';p.append(number);
+  button('שליחת עמוד בדיקה',async()=>{
+   if(!window.confirm('לאשר שידור אחד בתשלום למספר '+result.number+' שבשליטתך?'))return;
+   try{await api('admin/fax-trial/send','POST',{number:result.number,trial:result.trial,confirmed:true},true);}
+   finally{if(adminSession)await showFaxTrial();}
+  },p);
+ }
+ if(['delivery_unknown','accepted_by_fax_provider'].includes(result.status))
+  button('בירור מסירה ללא שליחה נוספת',async()=>{await api('admin/fax-trial/refresh','POST',{},true);await showFaxTrial();},p);
+ const incoming=input('מזהה שידור של פקס בדיקה נכנס','text',p);
+ button('קליטת המקור לארכיון',async()=>{
+  await api('admin/fax-trial/receive','POST',{transmission:incoming.value.trim()},true);
+  await showFaxInbox();
+ },p);
+ button('חזרה לארכיון',showFaxInbox,p);
+}
 async function showFaxInbox(){
  const [result,users]=await Promise.all([api('admin/fax-inbox','GET',undefined,true),api('admin/users','GET',undefined,true)]);
  const p=$('admin-pane');p.replaceChildren();p.append(node('h2','פקסים שהתקבלו'),node('p','בדקו את המסמך המקורי ובחרו את המשתמש שאליו הוא שייך.'));
+ if(result.trialEnabled)button('בדיקת שליחה וקבלה',showFaxTrial,p);
  if(result.configured)button('בדיקת פקסים נכנסים',async()=>{await api('admin/fax-inbox','POST',{},true);await showFaxInbox();},p);
  if(result.error)p.append(node('p','בדיקת הפקס האחרונה לא הושלמה. המסמכים שנקלטו נשמרו.'));
- if(!result.configured)p.append(node('p','קליטת פקסים חדשים אינה זמינה כרגע. המסמכים השמורים נשארים נגישים.'));
+ if(!result.configured)p.append(node('p','סריקה אוטומטית של פקסים אינה פעילה. המסמכים השמורים נשארים נגישים.'));
  if(result.scan?.olderPending)p.append(node('p','נותרו פקסים ישנים לסריקה. הבדיקה הבאה תמשיך מהם.'));
  if(!result.items.length)p.append(node('p','עדיין לא נקלטו פקסים.'));
  for(const item of result.items){
-  const card=node('section');card.className='profile-record';card.append(node('h3',item.userId?'פקס משויך':'פקס ממתין לשיוך'),node('p','שולח כפי שדווח: '+(item.sender||'לא צוין')+' · עמודים: '+item.pages));
+  const card=node('section');card.className='profile-record';card.append(node('h3',item.userId?'פקס משויך':'פקס ממתין לשיוך'),node('p','שולח כפי שדווח: '+(item.sender||'לא צוין')+' · עמודים: '+(item.pages||'לא דווח')));
   button('הורדת המסמך המקורי',()=>downloadIncomingFax(item),card);
   const select=document.createElement('select');select.setAttribute('aria-label','המשתמש שאליו שייך הפקס');const blank=node('option','בחירת משתמש');blank.value='';select.append(blank);
   for(const user of users.items){const option=node('option',user.name+' · '+user.prison+' · '+(user.prisonerNumber||''));option.value=user.id;select.append(option);}select.value=item.userId||'';card.append(select);

@@ -1,3 +1,4 @@
+import {faxTrial} from './fax-trial.js';
 import { createYemotLine } from './yemot-line.js';
 import { createPilot } from './yemot-pilot.js';
 import {recordingList,recordingFile} from './recordings.js';
@@ -210,10 +211,33 @@ export function createMirkamServer(service){
         }
         if(suffix==='contacts'&&method==='POST')return send({ok:true,item:service.approveContact(data.userId,data,actor)});
         if(suffix==='announcements'&&method==='POST')return send({ok:true,item:service.announce(data.text,actor)});
+        if(suffix==='fax-trial'||suffix.startsWith('fax-trial/')){
+          const validate=()=>{
+            const now=staff(req,service);
+            if(now.role!=='owner'||now.actor!==actor)throw Object.assign(Error('נדרשת הרשאת בעלת המערכת.'),{status:403});
+          };
+          validate();
+          let trial;
+          try{trial=faxTrial(service);}catch{return send({ok:false,error:'יש לבדוק את הגדרות הפקס בשרת.'},400);}
+          if(!trial)return send({ok:false,error:'חיבור הבדיקה אינו מופעל.'},409);
+          if(method==='GET'&&suffix==='fax-trial')return send({ok:true,...trial.view()});
+          if(method!=='POST')return send({ok:false},405);
+          if(suffix==='fax-trial/check'){
+            try{await trial.checkAccount();}catch{return send({ok:false,error:'לא ניתן לאמת גישה לחשבון הפקס המוגדר.'},409);}
+          }else if(suffix==='fax-trial/send')await trial.send(data,actor,validate);
+          else if(suffix==='fax-trial/refresh'){
+            try{await trial.refresh(validate);}catch{return send({ok:false,error:'לא ניתן לאמת את השידור. האסמכתה נשמרה.'},409);}
+          }else if(suffix==='fax-trial/receive'){
+            try{await trial.receive(data.transmission,validate);}catch{return send({ok:false,error:'לא ניתן לאמת את הפקס הנכנס.'},409);}
+          }else return send({ok:false},404);
+          validate();
+          return send({ok:true,...trial.view()});
+        }
         if(suffix==='fax-inbox'){
           if(auth.role!=='owner')return send({ok:false},403);
           if(!['GET','POST'].includes(method))return send({ok:false},405);
           const result=method==='POST'?await faxInbox.sync():faxInbox.status();
+          result.trialEnabled=process.env.ICTFAX_TRIAL_ENABLED==='yes';
           const current=staff(req,service);if(current.role!=='owner'||current.actor!==actor)return send({ok:false},403);
           return send({ok:true,...result});
         }

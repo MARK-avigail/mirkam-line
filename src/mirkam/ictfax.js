@@ -33,7 +33,7 @@ export function ictRequest(base,token,transport=fetch){
 export function ictTestPilot(request,{accountId,testNumber}){
   const account=id(accountId),phone=faxNumber(testNumber);
   let started=false;
-  async function sendSample(){
+  async function sendSample(beforeSend=()=>{}){
     check(!started);started=true;
     const pdf=await renderPdf('בדיקת פקס מרקם ליין. עמוד אחד. אין צורך בטיפול.',{test:true});
     check(Buffer.isBuffer(pdf)&&pdf.subarray(0,5).toString()==='%PDF-');
@@ -41,6 +41,7 @@ export function ictTestPilot(request,{accountId,testNumber}){
     check(key(await request('PUT','/documents/'+doc+'/media',pdf),'document_id')===doc);
     const program=key(await request('POST','/programs/sendfax',{name:'Mirkam test',document_id:doc}),'program_id');
     const transmission=key(await request('POST','/transmissions',{program_id:program,account_id:account,phone,direction:'outbound',try_allowed:1}),'transmission_id');
+    beforeSend({providerId:transmission,program,account});
     const spool=key(await request('POST','/transmissions/'+transmission+'/send',{}),'spool_id');
     return {providerId:transmission,spool,program,account,status:'accepted_by_fax_provider'};
   }
@@ -49,6 +50,11 @@ export function ictTestPilot(request,{accountId,testNumber}){
     const t=await request('GET',path);
     check(id(t.transmission_id)===receipt.providerId&&id(t.account_id)===account&&receipt.account===account&&
       id(t.program_id)===receipt.program&&t.direction==='outbound');
+    if(!receipt.spool){
+      const attempts=await request('GET',path+'/spools');
+      check(Array.isArray(attempts)&&attempts.length===1&&id(attempts[0].transmission_id)===receipt.providerId);
+      receipt={...receipt,spool:id(attempts[0].spool_id)};
+    }
     if(['pending','processing','initializing','pending_retry'].includes(t.status))return {...receipt,status:'accepted_by_fax_provider'};
     if(t.status==='failed')return {...receipt,status:'fax_failed'};
     check(t.status==='completed');
@@ -66,10 +72,16 @@ export function ictTestPilot(request,{accountId,testNumber}){
     check(Array.isArray(rows)&&rows.some(r=>r.type==='application'&&r.name==='fax_receive'&&r.data==='success'));
     const docs=rows.filter(r=>r.type==='message');
     check(docs.length===1&&rows.every(r=>id(r.spool_id)===id(docs[0].spool_id)&&r.type!=='error'));
+    const attempts=await request('GET',path+'/spools');
+    check(Array.isArray(attempts)&&attempts.length===1&&id(attempts[0].transmission_id)===id(transmission)&&id(attempts[0].spool_id)===id(docs[0].spool_id));
     const {content,mime}=await request('GET','/documents/'+id(docs[0].data)+'/media');
     check(Buffer.isBuffer(content)&&((mime==='application/pdf'&&content.subarray(0,5).toString()==='%PDF-')||
       (mime==='image/tiff'&&['49492a00','4d4d002a'].includes(content.subarray(0,4).toString('hex')))));
     return {content,mime};
   }
-  return {sendSample,status,readSample};
+  async function checkAccount(){
+    const info=await request('GET','/accounts/'+account);
+    check(id(info.account_id)===account);
+  }
+  return {checkAccount,sendSample,status,readSample};
 }
