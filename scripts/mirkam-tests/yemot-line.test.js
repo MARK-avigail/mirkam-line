@@ -896,32 +896,25 @@ for(const [branch,key] of [['3','1'],['4','1'],['5','3']])test('explicit recordi
   await press('8');await press('3');
   assert.doesNotMatch(await press('1'),/מוקלט|חודשים|ימות המשיח/);
 });
-test('pilot speech stops on silence and continues without a hash, no duplicate transcription',async t=>{
-  const f=setup(t);
-  process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
-  const {press,call}=await memberFlow(t,f);
-  const turns=[];
-  f.service.providers.transcribe=async()=>assert.fail('no second transcription');
-  f.service.providers.chat=async history=>{turns.push(history.at(-1).text);return 'תשובה לשיחה';};
-  await press('3');assert.match(await press('1'),/ללא סולמית הקישו שתיים/);
-  assert.match(await press('2'),/,no,voice,,,,record,2,60$/);
-  const next=await press('שלום לך');
-  assert.match(next,/תשובה לשיחה.*voice,,,,record,2,60/);
-  assert.doesNotMatch(next,/אני איתך|סולמית|רק רגע/);
-  assert.equal(await call(),next);
-  assert.match(await press('עוד שאלה'),/תשובה לשיחה/);
-  assert.match(await press('חזרה לתפריט'),/כותבים עתירה/);
-  assert.deepEqual(turns,['שלום לך','עוד שאלה']);
-  assert.equal(f.store.list('audio',f.user.id).length,0);
+test('pilot chat offers hash recording only, even for an old key 2 selection',async t=>{
+  const f=setup(t);process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+  const {press}=await memberFlow(t,f);
+  await press('3');
+  for(const digit of ['1','2']){
+    const prompt=await press(digit);
+    assert.match(prompt,/להקלטה הקישו אחת.*סולמית/);
+    assert.doesNotMatch(prompt,/,voice,|,record,|ללא סולמית|הקישו שתיים/);
+  }
+  assert.match(await press('1'),/,record,\/98,/);
+  assert.match(await press('8'),/כותבים עתירה/);
+  assert.equal(f.store.list('voice-job').length,0);
 });
-test('empty speech and control digits do not become questions or confirmations',async t=>{
+test('old choice can return to main menu without recording',async t=>{
   const f=setup(t);process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
   const {press}=await memberFlow(t,f);
   await press('3');await press('1');await press('2');
-  assert.match(await press(''),/לא זיהיתי דיבור/);
-  await press('2');assert.match(await press('Digits-1'),/לא זיהיתי דיבור/);
-  await press('2');assert.match(await press('Digits-8'),/כותבים עתירה/);
-  assert.equal(f.store.list('voice-job').length,0);
+  assert.match(await press('8'),/כותבים עתירה/);
+  assert.equal(f.store.list('audio',f.user.id).length,0);
 });
 test('member form permits accumulated Hebrew turns but still bounds oversized submissions',async t=>{
   const f=setup(t);enableMemberMenu();
@@ -934,16 +927,26 @@ test('spoken title survives another authenticated call, preserves history and st
   const turns=[];
   f.service.providers.chat=async messages=>{turns.push(messages);return 'תשובה טובה';};
   const {press}=await memberFlow(t,f);
-  await press('3');await press('1');await press('2');
-  await press('איך אומרים בוקר טוב באנגלית');
-  assert.match(await press('קרא לשיחה הזאת לימודי אנגלית.'),/נשמרה בשם לימודי אנגלית/);
+  let out;
+  async function say(key,text){
+    const file=out.match(/,record,\/98,(ML[a-f0-9]{20}),no/)[1];
+    f.service.providers.transcribe=async()=>text;
+    out=await key('ivr2:/98/'+file+'.wav');
+    return out;
+  }
+  await press('3');await press('1');out=await press('1');
+  await say(press,'איך אומרים בוקר טוב באנגלית');
+  assert.match(await say(press,'קרא לשיחה הזאת לימודי אנגלית.'),/נשמרה בשם לימודי אנגלית/);
   const [conv]=f.store.list('conversation',f.user.id);
   assert.equal(conv.name,'לימודי אנגלית');assert.equal(turns.length,1);
   assert.equal(conv.messages.length,2);
-  await press('חזרה לתפריט');
+  await say(press,'חזרה לתפריט');
   const {press:next}=await memberFlow(t,f,false,undefined,'second-call');
   await next('3');assert.match(await next('2'),/לימודי אנגלית/);
-  await next('1');await next('2');await next('ומה עם לילה טוב');
+  assert.match(await next('1'),/להקלטה הקישו אחת/);
+  out=await next('1');await say(next,'ומה עם לילה טוב');
+  assert.match(out,/תשובה טובה.*record,/);
+  assert.doesNotMatch(out,/,voice,|הקישו אחת/);
   assert.equal(turns[1].length,3);assert.equal(turns[1][0].text,'איך אומרים בוקר טוב באנגלית');
   assert.equal(f.store.list('conversation',f.user.id).length,1);
 });
