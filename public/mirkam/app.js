@@ -9,7 +9,7 @@ let credentialPanel=null,credentialTimer,currentArea='home',selectedUserId=null;
 
 function clearCredentials(){clearTimeout(credentialTimer);if(credentialPanel)credentialPanel.replaceChildren();credentialPanel=null;}
 function lockManagement(){stopRecordingPlayback();stopLiveVoice();if(voiceSampleUrl){URL.revokeObjectURL(voiceSampleUrl);voiceSampleUrl=null;}document.body?.classList.remove('module-home');closeDrawer();$('shell-bar').hidden=true;selectedUserId=null;currentArea='home';clearCredentials();$('status').textContent='';authEpoch++;clearTimeout(sessionTimer);adminSession='';adminRole='';token='';user=draft=conversation=message=null;window.mirkamStaffAuthenticated=false;document.body?.classList.add('locked');for(const id of ['suite-sidebar','app-header','app-footer','admin','workspace','login'])$(id).hidden=true;$('staff-gate').hidden=false;$('staff-password').value='';$('admin-token').value='';$('pin').value='';$('code').value='';$('admin-pane').replaceChildren();$('owner-result').replaceChildren();pane.replaceChildren();window.dispatchEvent?.(new Event('mirkam-auth-changed'));}
-function unlockManagement(role){adminRole=role;window.mirkamStaffAuthenticated=true;document.body?.classList.remove('locked');$('staff-gate').hidden=true;$('admin').hidden=false;$('suite-sidebar').hidden=true;$('app-footer').hidden=true;$('admin').open=true;const owner=role==='owner';for(const id of ['suite-line','suite-chats','suite-documents','suite-family','admin-destinations','admin-announcement'])$(id).hidden=!owner;$('admin-users').hidden=!['owner','support'].includes(role);$('admin-contacts').hidden=!['owner','support'].includes(role);$('admin-tickets').hidden=!['owner','support'].includes(role);renewManagementTimer();window.dispatchEvent?.(new Event('mirkam-auth-changed'));}
+function unlockManagement(role){adminRole=role;window.mirkamStaffAuthenticated=true;document.body?.classList.remove('locked');$('staff-gate').hidden=true;$('admin').hidden=false;$('suite-sidebar').hidden=true;$('app-footer').hidden=true;$('admin').open=true;const owner=role==='owner';$('admin-status').textContent=owner?'פעילות הקו · חיבורים ומוכנות':'חיבורים ומוכנות';for(const id of ['suite-line','suite-chats','suite-documents','suite-family','admin-destinations','admin-announcement'])$(id).hidden=!owner;$('admin-users').hidden=!['owner','support'].includes(role);$('admin-contacts').hidden=!['owner','support'].includes(role);$('admin-tickets').hidden=!['owner','support'].includes(role);renewManagementTimer();window.dispatchEvent?.(new Event('mirkam-auth-changed'));}
 function renewManagementTimer(){clearTimeout(sessionTimer);sessionTimer=setTimeout(()=>{lockManagement();$('status').textContent='ההתחברות הסתיימה לאחר חוסר פעילות. היכנסו שוב.';},3300000);}
 let lastSessionTouch=0,sessionTouchPending=false;
 function managementActivity(){
@@ -43,7 +43,12 @@ function managementHome(){stopRecordingPlayback();
  const cards=node('div');cards.className='module-picker';
  const line=node('button','מערכת הקו');line.type='button';line.onclick=()=>$('suite-line').onclick();line.disabled=!canManage('suite-line');
  const management=node('button','ניהול המערכת');management.type='button';management.onclick=()=>(canManage('admin-users')?$('admin-users'):$('admin-status')).onclick();
- cards.append(line,management);p.append(cards);reveal(p);
+ cards.append(line,management);p.append(cards);
+ if(adminRole==='owner'){
+  const live=node('button','פעילות הקו עכשיו');live.type='button';live.className='line-shortcut';
+  live.onclick=()=>$('admin-status').onclick();p.append(live);
+ }
+ reveal(p);
 }
 $('software-updates').onclick=()=>run(async()=>{
  stopLiveVoice();
@@ -172,7 +177,7 @@ function reveal(element){element.scrollIntoView?.({behavior:'smooth',block:'star
 function clear(title){pane.replaceChildren(node('h2',title));reveal(pane);}
 function button(text,fn,parent=pane){const b=node('button',text);b.type='button';b.onclick=()=>run(fn);parent.append(b);return b;}
 function input(label,type='text',parent=pane){const l=node('label',label),i=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')i.type=type;if(type==='email'){i.dir='ltr';i.autocomplete='email';}l.append(i);parent.append(l);return i;}
-async function api(route,method='GET',data,admin=false,binary=false){const epoch=authEpoch;if(!navigator.onLine)throw Error('אין חיבור לאינטרנט. כניסה, שיחות ושליחה יהיו זמינות כשהחיבור יחזור.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);try{const r=await fetch('/api/'+route,{method,headers:{Authorization:'Bearer '+(admin?(adminSession||$('admin-token').value):token),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,signal:controller.signal});if(admin&&epoch!==authEpoch)throw Error('ההתחברות הסתיימה. היכנסו שוב.');if(admin&&r.ok)renewManagementTimer();if(binary&&r.ok)return r.blob();if(!r.headers.get('content-type')?.includes('application/json'))throw Error('השרת החזיר תשובה לא צפויה. נסו שוב או בדקו את מצב השירות.');const v=await r.json();if(admin&&epoch!==authEpoch)throw Error('ההתחברות הסתיימה. היכנסו שוב.');if(!r.ok||v.ok===false){if(admin&&r.status===401)lockManagement();throw Error(v.error||'הפעולה לא הושלמה.');}return v;}catch(e){if(e instanceof TypeError)throw Error('לא ניתן להגיע לשרת כרגע. בדקו את החיבור ואת פעילות השרת.');if(e.name==='AbortError')throw Error('השרת לא ענה בזמן. לפני משלוח נוסף בדקו את ההיסטוריה.');throw e;}finally{clearTimeout(timer);}}
+async function api(route,method='GET',data,admin=false,binary=false){const epoch=authEpoch;if(!navigator.onLine)throw Error('אין חיבור לאינטרנט. כניסה, שיחות ושליחה יהיו זמינות כשהחיבור יחזור.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),route==='admin/line-activity'?5000:45000);try{const r=await fetch('/api/'+route,{method,headers:{Authorization:'Bearer '+(admin?(adminSession||$('admin-token').value):token),...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,signal:controller.signal});if(admin&&epoch!==authEpoch)throw Error('ההתחברות הסתיימה. היכנסו שוב.');if(admin&&r.ok&&route!=='admin/line-activity')renewManagementTimer();if(binary&&r.ok)return r.blob();if(!r.headers.get('content-type')?.includes('application/json'))throw Error('השרת החזיר תשובה לא צפויה. נסו שוב או בדקו את מצב השירות.');const v=await r.json();if(admin&&epoch!==authEpoch)throw Error('ההתחברות הסתיימה. היכנסו שוב.');if(!r.ok||v.ok===false){if(admin&&r.status===401)lockManagement();throw Error(v.error||'הפעולה לא הושלמה.');}return v;}catch(e){if(e instanceof TypeError)throw Error('לא ניתן להגיע לשרת כרגע. בדקו את החיבור ואת פעילות השרת.');if(e.name==='AbortError')throw Error('השרת לא ענה בזמן. לפני משלוח נוסף בדקו את ההיסטוריה.');throw e;}finally{clearTimeout(timer);}}
 async function run(fn){if(busy)return;stopRecordingPlayback();busy=true;const status=$('status');status.textContent='מבצעים את הפעולה…';const buttons=[...document.querySelectorAll('#workspace button, #admin button, .suite-sidebar button, #login button')].filter(b=>!b.disabled);buttons.forEach(b=>b.disabled=true);try{await fn();if(status.textContent==='מבצעים את הפעולה…')status.textContent='';}catch(e){status.textContent=e.message||'הפעולה לא הושלמה.';reveal(status);}finally{busy=false;buttons.forEach(b=>b.disabled=false);}}
 
 function speak(text){if(!window.speechSynthesis){$('status').textContent='הקראה אינה נתמכת בדפדפן הזה.';return;}speechSynthesis.cancel();const voice=speechSynthesis.getVoices().find(v=>/^he/i.test(v.lang));if(!voice){$('status').textContent='לא נמצא קול עברי בדפדפן. הקול הטלפוני מוגדר בנפרד.';return;}for(const part of String(text).match(/[\s\S]{1,600}/g)||[]){const u=new SpeechSynthesisUtterance(part);u.lang='he-IL';u.voice=voice;u.rate=.9;speechSynthesis.speak(u);}}
@@ -436,13 +441,48 @@ async function showFaxInbox(){
  }
  reveal(p);
 }
+function showLineActivity(parent,initial){
+ const card=node('section');card.className='line-monitor';parent.append(card);
+ const epoch=authEpoch;
+ const visible=()=>card.isConnected&&epoch===authEpoch&&adminRole==='owner'&&adminSession;
+ const labels={test:'בדיקה',login:'הזדהות',menu:'תפריט ראשי',record:'הקלטה',upload:'קבלת הקלטה',processing:'עיבוד בקשה',phonebook:'ספר טלפונים',oversight:'פיקוח',ticket:'פנייה למשרד',document:'מסמכים וטיוטות',delivery:'אפשרויות שליחה',chat:'שיחה עם סיוון',mail:'דואר משפחתי',court:'כתיבת עתירה',service:'שירות ומינוי',other:'פעולה אחרת'};
+ const time=(v,day=false)=>new Date(v).toLocaleString('he-IL',{timeZone:'Asia/Jerusalem',...(day?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ function draw(a){
+  const title=node('h3','פעילות הקו עכשיו');
+  if(!a){card.replaceChildren(title,node('p','אין כרגע נתונים עדכניים. ננסה שוב בעוד כמה שניות.'));return;}
+  const metrics=node('div');metrics.className='line-metrics';
+  for(const [name,value] of [['שיחות בשרת',a.active+' / '+a.limit],['משתמשים מזוהים',a.users],['כניסות',a.admitted],['דחיות עומס',a.rejected]]){
+   const item=node('div'),num=node('b',String(value));num.dir='ltr';
+   item.append(num,node('span',name));metrics.append(item);
+  }
+  const stages=node('div');stages.className='line-stages';
+  for(const [key,n] of Object.entries(a.stages))stages.append(node('span',(labels[key]||labels.other)+' · '+n));
+  if(!a.active)stages.append(node('span','אין שיחות פעילות'));
+  card.replaceChildren(title,node('small','עודכן בשעה '+time(Date.now())+' · רענון כל 5 שניות'),metrics,stages);
+  if(a.lastAdmittedAt)card.append(node('p','כניסה אחרונה · '+time(a.lastAdmittedAt,true)));
+  if(a.lastRejectedAt)card.append(node('p','דחייה אחרונה בגלל עומס · '+time(a.lastRejectedAt,true)));
+  card.append(node('small','כניסות ודחיות נספרות בתהליך זה מאז '+time(a.startedAt,true)+' לפי שעון ישראל. שיחות שנחסמו לפני השרת אינן מוצגות. שיחה עלולה להישאר בספירה אם טרם התקבל ניתוק.'));
+ }
+ async function refresh(){
+  if(!visible())return;
+  if(!document.hidden){
+   try{
+    const r=await api('admin/line-activity','GET',undefined,true);
+    if(visible())draw(r.activity);
+   }catch{if(visible())draw(null);}
+  }
+  if(visible())setTimeout(refresh,5000);
+ }
+ draw(initial);
+ if(visible())setTimeout(refresh,5000);
+}
 function lineAccess(p,r){
  if(!r?.policy)return;
  const box=node('section');box.className='connection-card';p.append(box);
  box.append(node('h3','מוכנות הקו · גרסה מרוכזת'));
  const row=(name,value)=>{const item=node('p');item.append(node('strong',name+' — '),node('span',value));box.append(item);};
  row('כניסה',r.member?'תפריט מנויים מוגדר':'יש לבדוק את הגדרת תפריט המנויים');
- if(r.capacity){
+ if(r.capacity&&!r.activity){
   row('שיחות בקו בתהליך הנוכחי',r.capacity.active+' מתוך '+r.capacity.limit);
   row('בקשות שנדחו בגלל עומס מאז הפעלת התהליך',String(r.capacity.rejected));
  }
@@ -480,7 +520,10 @@ $('admin-status').onclick=()=>run(showConnections);
 async function showConnections(){
  const r=await api('admin/status','GET',undefined,true),p=$('admin-pane');
  p.replaceChildren(node('h2','חיבורים ומוכנות'),node('p','בדיקת הגדרות בלבד — אינה בדיקת שיחה או משלוח חי. תשלום על מנוי AI אינו מגדיר אוטומטית מפתח API בשרת.'));
- if(adminRole==='owner')lineAccess(p,r.lineAccess);
+ if(adminRole==='owner'){
+  showLineActivity(p,r.lineAccess?.activity);
+  lineAccess(p,r.lineAccess);
+ }
  if(adminRole==='owner')button('פקסים שהתקבלו',()=>showFaxInbox(),p);
  const rows=[['AI וניסוח',r.aiConfigured,'הגדרת מפתח API בשרת ובדיקת תשובה בעברית'],['מייל יוצא',r.emailConfigured,'שליחת הודעת בדיקה ואימות הגעתה'],['קו טלפוני',r.voiceConfigured,'הגדרת ספק וכתובת callback וביצוע שיחה אמיתית'],['פקס',r.faxConfigured,'חיבור מתאם ספק ואימות משלוח'],['תשלום',r.paymentConfigured,'חיבור ספק ואימות תהליך חיוב בהסכמה']];
  for(const [title,configured,next] of rows){const box=node('section');box.className='connection-card';box.append(node('h3',title),node('p',configured?'הגדרות קיימות · טרם אומת כאן בבדיקה חיה':'לא מוגדר'),node('p',next));p.append(box);}

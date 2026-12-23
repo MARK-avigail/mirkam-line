@@ -25,9 +25,9 @@ const courtFaxes=()=>JSON.parse(fs.readFileSync(new URL('./court-faxes.json',imp
 const publicDir=fileURLToPath(new URL('../../public/mirkam/',import.meta.url));
 const equal=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length===y.length&&timingSafeEqual(x,y);};
 async function body(req){const chunks=[];let size=0;for await(const chunk of req){const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=bytes.length;if(size>8*1024*1024)throw Error('הבקשה גדולה מדי.');chunks.push(bytes);}const b=Buffer.concat(chunks,size).toString('utf8');try{return b?JSON.parse(b):{};}catch{throw Error('הבקשה אינה תקינה.');}}
-function staff(req,service){
+function staff(req,service,renew=true){
   const master=process.env.MIRKAM_ADMIN_TOKEN;
-  if(!master||master.length<32||!equal(req.headers.authorization,'Bearer '+master))return service.staff.authenticate((req.headers.authorization||'').replace(/^Bearer /,''));
+  if(!master||master.length<32||!equal(req.headers.authorization,'Bearer '+master))return service.staff.authenticate((req.headers.authorization||'').replace(/^Bearer /,''),renew);
   return {actor:'owner',role:'owner'};
 }
 export function createMirkamServer(service){
@@ -59,8 +59,13 @@ export function createMirkamServer(service){
       if(route==='/api/login'&&method==='POST')return send({ok:true,...service.identity.login(data.code,data.pin,req.socket.remoteAddress||'unknown')});
       if(route==='/api/staff-login'&&method==='POST')return send({ok:true,...service.staff.login(data.id,data.password)});
       if(route.startsWith('/api/admin/')){
-        const auth=staff(req,service),actor=auth.actor,suffix=route.slice(11);
+        const suffix=route.slice(11),auth=staff(req,service,suffix!=='line-activity'),actor=auth.actor;
         if(!permitted(auth.role,suffix))return send({ok:false,error:'אין הרשאה לתפקיד זה.'},403);
+        if(suffix==='line-activity'){
+          if(auth.role!=='owner')return send({ok:false},403);
+          if(method!=='GET')return send({ok:false},405);
+          return send({ok:true,activity:line.activity()});
+        }
         if(suffix==='line-access'){
           if(auth.role!=='owner')return send({ok:false},403);
           if(method==='POST')line.configure(data,actor);

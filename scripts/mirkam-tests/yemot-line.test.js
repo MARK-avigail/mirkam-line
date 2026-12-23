@@ -1309,3 +1309,28 @@ test('four independent subscribers authenticate simultaneously and continue afte
     assert.match(await calls[i].press('2'),i===0?/תקופת ניסיון/:/ללא חיוב/);
   }
 });
+
+test('line activity counts distinct signed-in callers and only emits aggregate stages',async t=>{
+ const f=setup(t);enableMemberMenu();
+ const line=createYemotLine(f.service);
+ const api={...f,post:(id,body)=>line.handle(id,new URLSearchParams(body),true)};
+ const a=await login(api,'privateA');
+ await a.press('4');
+ await api.post('privateB');
+ let state=line.activity();
+ assert.equal(state.users,1);
+ assert.deepEqual(state.stages,{mail:1,login:1});
+ assert.equal(state.admitted,2);
+ assert.equal(state.active,2);
+ assert.equal(JSON.stringify(state).includes('private'),false);
+ assert.equal(JSON.stringify(state).includes(f.user.id),false);
+ await api.post('privateA',{hangup:'yes'});
+ assert.equal(line.activity().users,0);
+ assert.deepEqual(line.activity().stages,{login:1});
+ await api.post('c');await api.post('d');await api.post('e');
+ await api.post('overflow');
+ state=line.activity();
+ assert.equal(state.rejected,1);
+ assert.equal(state.admitted,5);
+ assert.ok(state.lastRejectedAt>=state.lastAdmittedAt);
+});

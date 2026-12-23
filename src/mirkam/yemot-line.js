@@ -58,7 +58,32 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   // Admission is per process and includes callers still entering their PIN.
   const configured=process.env.YEMOT_MAX_ACTIVE_CALLS;
   const memberLimit=configured===undefined?4:/^[1-8]$/.test(configured)?Number(configured):2;
-  let capacityRejects=0;
+  let capacityRejects=0,admitted=0,lastRejectedAt=null,lastAdmittedAt=null;
+  const startedAt=now();
+  function activity(){
+    const stages={},users=new Set(),stamp=now();
+    let count=0;
+    for(const s of active.values()){
+      if(s.closed||s.until<=stamp)continue;
+      count++;
+      const c=call(s.id);
+      const signedIn=s.member&&s.uid&&c?.token&&c.userId===s.uid;
+      if(signedIn)users.add(s.uid);
+      const phase=c?.phase||'';
+      const stage=!s.member?'test':!signedIn?'login':
+        s.mode==='audio'?'record':s.mode==='downloading'?'upload':
+        phase==='processing'||s.mode==='waiting'?'processing':
+        s.mode==='phonebook'?'phonebook':phase==='main'?'menu':
+        phase.startsWith('oversight')?'oversight':
+        phase.startsWith('ticket')?'ticket':phase.startsWith('draft')?'document':
+        phase.startsWith('delivery')?'delivery':phase==='chat'||phase==='conversation-list'?'chat':
+        phase.startsWith('family')||phase==='contact-list'?'mail':
+        phase==='branch'?({'1':'court','2':'document','3':'chat','4':'mail','5':'service'}[c.branch]||'menu'):'other';
+      stages[stage]=(stages[stage]||0)+1;
+    }
+    return {active:count,users:users.size,limit:memberConfigured()?memberLimit:2,stages,
+      admitted,rejected:capacityRejects,lastRejectedAt,lastAdmittedAt,startedAt};
+  }
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
   const subscribed=u=>u.membership==='free'||u.paidUntil>Date.now()||u.trialUntil>Date.now();
@@ -85,7 +110,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     const prisons=new Set(service.destinations().flatMap(t=>t.prisons||[]));
     const grant=store.get('voice-test','single');
     const extra=regular.find(u=>grant?.userId===u.id&&grant.pilot===pilot&&grant.until>now());
-    return {policy,scoped,member,audio,
+    return {policy,scoped,member,audio,activity:activity(),
       capacity:{active:active.size,limit:member?memberLimit:2,rejected:capacityRejects},
       regular:regular.length,regularAudio:audio&&(pilot===undefined||policy.members),
       missingCourt:regular.filter(u=>!prisons.has(u.prison)).length,
@@ -523,11 +548,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     if(!s){
       if(call(sid)||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
       if(active.size>=(member?memberLimit:2)){
-        capacityRejects++;
+        capacityRejects++;lastRejectedAt=now();
         return stop;
       }
       s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000,limit:now()+55*60_000};
-      active.set(sid,s);
+      active.set(sid,s);admitted++;lastAdmittedAt=now();
     }
     // Never replay a prompt after access was revoked or a different test user was selected.
     try {requireUser(s,call(sid));} catch {close(s);return stop;}
@@ -566,5 +591,5 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     }).finally(()=>{s.pending=null;});
     return s.pending;
   }
-  return {handle,purge,overview,configure,memberMail,memberConfigured,clear(){for(const s of active.values())close(s);}};
+  return {handle,purge,activity,overview,configure,memberMail,memberConfigured,clear(){for(const s of active.values())close(s);}};
 }

@@ -101,3 +101,29 @@ test('owner opts in to joined permissions without losing existing oversight',asy
  assert.equal(user.combinedLine,true);assert.equal(user.oversight,true);
  assert.match(u.text('admin-pane'),/מקש 9 לפיקוח/);
 });
+
+test('line activity shortcut, refresh, stale data and navigation',async()=>{
+ let pending,requests=0;
+ const activity={active:2,users:1,admitted:5,rejected:1,limit:4,startedAt:Date.now(),stages:{login:1,mail:1}};
+ const u=ui(async url=>{
+  if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
+  if(url==='/api/admin/status')return json({ok:true,lineAccess:{policy:{},activity}});
+  assert.equal(url,'/api/admin/line-activity');
+  requests++;
+  return requests===1?json({ok:true,activity:{...activity,active:1,stages:{chat:1}}}):json({ok:false},503);
+ });
+ await u.submit('staff-login-form');
+ const oldTimer=u.context.setTimeout;
+ u.context.setTimeout=(fn,ms)=>{if(ms===5000){pending=fn;return;}return oldTimer(fn,ms);};
+ const el=u.context.document.createElement;
+ u.context.document.createElement=tag=>Object.assign(el(tag),{isConnected:true});
+ await u.all.find(e=>e.className==='line-shortcut').onclick();
+ assert.match(u.text('admin-pane'),/דואר משפחתי · 1/);
+ assert.match(u.text('admin-pane'),/2 \/ 4/);
+ await pending();
+ assert.match(u.text('admin-pane'),/שיחה עם סיוון · 1/);
+ await pending();
+ assert.match(u.text('admin-pane'),/אין כרגע נתונים עדכניים/);
+ u.all.find(e=>e.className==='line-monitor').isConnected=false;
+ await pending();assert.equal(requests,2);
+});

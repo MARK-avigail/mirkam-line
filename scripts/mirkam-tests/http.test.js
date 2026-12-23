@@ -216,3 +216,20 @@ test('combined line requires owner, current oversight, fresh revision and explic
  assert.equal(store.get('user',user.id).combinedLine,false);
  assert.equal(store.get('user',user.id).oversight,true);
 });
+
+test('line activity is owner only and never renews a staff session',async t=>{
+ const {server,service,store}=fixture(t);
+ const route='/api/admin/line-activity';
+ const response=await request(server,route,{token:admin});
+ assert.equal(response.status,200);
+ assert.equal(response.body.activity.active,0);
+ assert.equal(response.body.activity.users,0);
+ assert.equal((await request(server,route,{method:'POST',token:admin,body:{}})).status,405);
+ const support=service.staff.create('support','support','owner');
+ const {token}=service.staff.login(support.id,support.password);
+ const session=store.list('staff-token')[0];
+ const expiresAt=Date.now()+60000;
+ store.put('staff-token',{...session,expiresAt});
+ assert.equal((await request(server,route,{token})).status,403);
+ assert.equal(store.get('staff-token',session.id).expiresAt,expiresAt);
+});
