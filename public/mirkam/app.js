@@ -276,6 +276,14 @@ async function openUser(id,tab='profile'){
      node('p','בתי משפט לבית הסוהר — '+(r.courtNames.join(', ')||'טרם שויך יעד')));
     button('בחירת בית משפט לבית הסוהר',()=>courtDirectory(r.user),content);
    }
+   if(adminRole==='owner'&&r.user.oversight){
+    content.append(node('strong','פיקוח טלפוני פעיל. יש גישה למידע של אחרים והכניסה לקו המנויים חסומה.'));
+    button('ביטול פיקוח טלפוני',async()=>{
+     if(!window.confirm('לבטל פיקוח עבור '+r.user.name+'? הגישה למידע של אחרים תבוטל והחיבורים הקיימים ינותקו. המינוי ללא חיוב והרשאות הדיבור והדואר הקיימות יישמרו.'))return;
+     await api('admin/oversight/revoke','POST',{userId:id,revision:r.user.revision,confirmed:true},true);
+     await openUser(id);
+    },content);
+   }
    if(adminRole==='owner'&&r.memberMail){
     const {enabled,reason,revision}=r.memberMail;
     content.append(node('p','מייל משפחתי בשלוחה 4 — '+(enabled?'אושר':'טיוטות בלבד')+(reason?' · '+reason:'')));
@@ -296,7 +304,7 @@ async function openUser(id,tab='profile'){
    }
    button('קוד משתמש למסירה',async()=>{const result=await api('admin/users/'+id+'/code','GET',undefined,true);showCredentials(r.user.name,{code:result.code});button('חזרה לתיק המשתמש',()=>openUser(id),$('admin-pane'));},content);
    button('איפוס PIN',async()=>{if(!window.confirm('לאפס את ה-PIN של '+r.user.name+'? הקוד הקודם לא יעבוד והחיבורים הקיימים יבוטלו.'))return;const result=await api('admin/users/'+id+'/reset','POST',{},true);showCredentials(r.user.name,result.result);button('חזרה לתיק המשתמש',()=>openUser(id),$('admin-pane'));},content);
-   if(adminRole==='owner'){const extra=node('details');extra.className='advanced-permissions';extra.append(node('summary','הרשאות פיקוח מיוחדות'),node('p','פיקוח מאפשר גישה למידע של משתמשים אחרים וכולל מינוי ללא חיוב. אינו הרשאת ניהול באפליקציה.'));if(r.user.oversight)extra.append(node('p','פיקוח טלפוני כבר מופעל.'));else button('הענקת פיקוח טלפוני',async()=>{if(!window.confirm('להעניק ל-'+r.user.name+' גישה לשיחות, מסמכים וחשבונות של אחרים?'))return;await api('admin/oversight','POST',{userId:id},true);await openUser(id);},extra);content.append(extra);}
+   if(adminRole==='owner'){const extra=node('details');extra.className='advanced-permissions';extra.append(node('summary','הרשאות פיקוח מיוחדות'),node('p','פיקוח מאפשר גישה למידע של משתמשים אחרים וכולל מינוי ללא חיוב. אינו הרשאת ניהול באפליקציה.'));if(r.user.oversight)extra.append(node('p','פיקוח טלפוני כבר מופעל.'));else button('הענקת פיקוח טלפוני',async()=>{if(!window.confirm('להעניק ל-'+r.user.name+' גישה לשיחות, מסמכים וחשבונות של אחרים? הפיקוח חוסם כניסה לקו המנויים ואינו נדרש למינוי ללא חיוב.'))return;await api('admin/oversight','POST',{userId:id},true);await openUser(id);},extra);content.append(extra);}
    return;
   }
   if(key==='recordings'){

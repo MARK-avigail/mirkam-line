@@ -140,6 +140,19 @@ export function createMirkamServer(service){
         }
         if(suffix==='logout'&&method==='POST'){service.staff.logout((req.headers.authorization||'').replace(/^Bearer /,''));return send({ok:true});}
         if(suffix==='owner-profile'&&method==='POST')return send({ok:true,result:service.staff.createOwner(data.username,data.name,actor)});
+        if(suffix==='oversight/revoke'&&method==='POST'){
+          if(auth.role!=='owner')return send({ok:false},403);
+          if(data.confirmed!==true||typeof data.userId!=='string'||!Number.isSafeInteger(data.revision))
+            throw Error('נדרש אישור לביטול פיקוח.');
+          service.store.atomic(()=>{
+            const user=service.store.get('user',data.userId);
+            if(!user?.oversight||user.revision!==data.revision)throw Error('יש לרענן את תיק המשתמש.');
+            service.store.put('user',{...user,oversight:false},data.revision);
+            service.identity.revoke(user.id);
+            service.store.audit(actor,'oversight.revoked',user.id);
+          });
+          return send({ok:true});
+        }
         if(suffix==='oversight'&&method==='POST')return send({ok:true,result:service.oversight.grant(data.userId,actor)});
         if(suffix==='staff'&&method==='POST')return send({ok:true,result:service.staff.create(data.name,data.role,actor)});
         const accountCode=suffix.match(/^users\/([a-f0-9-]+)\/code$/);

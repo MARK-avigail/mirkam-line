@@ -94,7 +94,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     if(!scoped||!user||user.code===pilot)return null;
     const grant=store.get('member-mail',user.id);
     const enabled=grant?.pilot===pilot&&grant.enabled===true;
-    const reason=!user.active||user.oversight||!subscribed(user)?'נדרש מינוי פעיל':
+    const reason=user.oversight?'פיקוח טלפוני פעיל. חשבון פיקוח אינו יכול להשתמש בקו המנויים':
+      !user.active?'החשבון חסום':!subscribed(user)?'נדרש מינוי פעיל':
       !interactive||!memberConfigured()||!regularSpeech(user)?'נדרש אישור דיבור בתוקף':
       !service.contacts(user.id).length?'נדרש איש קשר מאושר':
       typeof service.providers.familyMail!=='function'||service.providers.supports?.('email')!==true?'שירות המייל אינו מוגדר':'';

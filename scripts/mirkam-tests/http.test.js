@@ -172,3 +172,29 @@ test('personal mail grant is owner only and cannot be activated without speech',
  assert.equal(profile.body.memberMail.enabled,false);
  assert.match(profile.body.memberMail.reason,/דיבור/);
 });
+
+test('owner can correct oversight without losing free membership or the voice grant',async t=>{
+ const old=process.env.YEMOT_AUDIO_PILOT_CODE;
+ t.after(()=>{if(old===undefined)delete process.env.YEMOT_AUDIO_PILOT_CODE;else process.env.YEMOT_AUDIO_PILOT_CODE=old;});
+ process.env.YEMOT_AUDIO_PILOT_CODE='000000';
+ const {server,store,service}=fixture(t),{user,pin}=enroll(service),id=user.id;
+ const profile=async()=> (await request(server,'/api/admin/users/'+id,{token:admin})).body;
+ store.create('voice-test','staff',{id:'single',userId:id,pilot:'000000',until:Date.now()+60000});
+ service.oversight.grant(id,'owner');
+ const login=service.identity.login(user.code,pin);
+ const p=await profile();
+ assert.equal(p.subscription,'free');assert.match(p.memberMail.reason,/פיקוח/);
+ const staff=service.staff.create('test','support','owner');
+ const post=(token,over={})=>request(server,'/api/admin/oversight/revoke',{token,method:'POST',body:{userId:id,revision:p.user.revision,confirmed:true,...over}});
+ assert.equal((await post(service.staff.login(staff.id,staff.password).token)).status,403);
+ assert.equal((await post(admin,{confirmed:false})).status,400);
+ assert.equal((await post(admin,{revision:p.user.revision-1})).status,400);
+ assert.ok(service.identity.authenticate(login.token).user.oversight);
+ assert.equal((await post(admin)).status,200);
+ assert.throws(()=>service.identity.authenticate(login.token));
+ assert.throws(()=>service.oversight.summary(id));
+ const after=await profile();
+ assert.equal(after.subscription,'free');assert.equal(after.user.oversight,false);
+ assert.ok(after.voiceTest.until>Date.now());assert.doesNotMatch(after.memberMail.reason,/פיקוח|מינוי פעיל/);
+ assert.equal((await post(admin)).status,400);
+});
