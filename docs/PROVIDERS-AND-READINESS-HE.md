@@ -23,7 +23,7 @@
 | תחום | המלצה | מצב ותנאים |
 |---|---|---|
 | מייל | Gmail באמצעות Google Workspace Business Starter, עם דומיין עסקי | Gmail רגיל מספיק לבדיקת משלוח ראשונית. Workspace מתאים להפרדת עסק/אישי וניהול חשבונות. מחיר סופי תלוי מדינה, מסלול ומסים; לא נרכש. |
-| פקס | InterFAX מועמד ראשון לבדיקה; Telnyx חלופה להשוואת עלות | לשניהם API. נדרש לאמת מחיר לישראל, מספר נכנס אם נחוץ, אישור סופי, איכות PDF בעברית וחשבונית. נוסף מתאם InterFAX לפקס יוצא בניסיון מוגבל ליעד אחד, עם אישור ומעקב מצב; טרם הוגדר חשבון וטרם אומתה מסירה חיה. ראו INTERFAX-SETUP-HE.md. |
+| פקס | ICTFax | יש לאמת את החיבור, הקבלה והמסירה לפני הפעלה. ראו FAX-MAP-HE.md. |
 | ניסוי טלפוני | Twilio, בשל המתאם שכבר קיים בקוד, בחשבון שהיכולות הדרושות פתוחות בו | הניסיון הנוכחי חוסם Record ו-Stream. אינו מספיק להוכחת זרימת הקלטה/AI הקיימת. |
 | טלפוניה ישראלית קבועה | להשוות הצעת SIP/API של Voicenter מול Twilio | Voicenter מפרסמת מרכזיית ענן ו-API. לא אומתה התאמה לכל אירוע נדרש, מחיר או קבלה של שיחות ממערכת הטלפונים בכלא. אין מתאם Voicenter בקוד. |
 
@@ -31,7 +31,6 @@
 - [Google Workspace: מסלולים ומייל עסקי](https://workspace.google.com/pricing) — Business Starter כולל Gmail עסקי ואחסון; לשני אנשים עדיף חשבונות נפרדים, לא סיסמה משותפת.
 - [Google: סיסמאות אפליקציה](https://support.google.com/accounts/answer/185833?hl=en) — מסלול SMTP עם סיסמת אפליקציה מחייב אימות דו־שלבי בחשבון Google. זו דרישה של Google, לא הוספת Authenticator לכניסה למרקם ליין. חשבונות מסוימים אינם מאפשרים סיסמאות אפליקציה.
 - [Google: מגבלות Gmail](https://support.google.com/mail/answer/22839?hl=en) ו[מגבלות Workspace](https://knowledge.workspace.google.com/admin/gmail/gmail-sending-limits-in-google-workspace) — אין משלוח בלתי מוגבל; יש לבדוק את מכסת החשבון לפני השקה.
-- [InterFAX: API יוצא](https://rest.interfax.net/outbound/help) ו[API נכנס](https://rest.interfax.net/inbound/help) — תיעוד פעולות משלוח/מצב וקבלה. לא נמצא בסקירה מחיר ישראלי סופי מספיק מבוסס להצעת רכישה.
 - [Telnyx: מחיר Fax API](https://telnyx.com/pricing/fax) — מחיר מוצג 0.007 דולר לעמוד, בתוספת שימוש SIP להעברה; מספר, יעד ומסים עשויים להוסיף עלות. זה אינו מחיר כולל לפקס ישראלי.
 - [Twilio: מגבלות ניסיון Voice](https://www.twilio.com/docs/usage/trials/try-out-voice) — מספרים מאומתים בלבד; Record, Stream ו-Dial/Sip חסומים בניסיון המתואר. יש לבדוק את תנאי החשבון בפועל לפני תשלום.
 - [Voicenter](https://www.voicenter.co.il/) — ספק מרכזיית ענן עם יכולות API; מועמד לבדיקה, לא חיבור שכבר עובד.

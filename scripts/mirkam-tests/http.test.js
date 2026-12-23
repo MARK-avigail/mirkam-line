@@ -61,5 +61,158 @@ test('telephone-created draft persists across new authenticated call and appears
 
 test('voice announces queued completion once before main menu',async t=>{const {server,store,service}=fixture(t);voiceEnv(t);const u=enroll(service),l=service.identity.login(u.user.code,u.pin),call='CA'+'1'.repeat(32);store.create('call','voice',{id:call,phase:'main',silence:0,token:l.token,speech:'הפנייה נשמרה למשרד.'});let r=await voice(server,'/voice/step',{CallSid:call});assert.match(r.text,/הפנייה נשמרה למשרד/);r=await voice(server,'/voice/step',{CallSid:call});assert.doesNotMatch(r.text,/הפנייה נשמרה למשרד/);});
 test('revoked voice session exits rather than offering unusable menu',async t=>{const {server,store,service}=fixture(t);voiceEnv(t);const u=enroll(service),l=service.identity.login(u.user.code,u.pin),call='CA'+'2'.repeat(32);store.create('call','voice',{id:call,phase:'main',silence:0,token:l.token});service.identity.suspend(u.user.id,false,'owner');const r=await voice(server,'/voice/step',{CallSid:call});assert.match(r.text,/<Hangup/);assert.doesNotMatch(r.text,/<Gather/);});
-test('approved family message can resume after provider was unavailable without reapproval',async t=>{const {server,store,service}=fixture(t);voiceEnv(t);const u=enroll(service),l=service.identity.login(u.user.code,u.pin),call='CA'+'3'.repeat(32),contact=service.approveContact(u.user.id,{name:'contact',email:'test@example.test'},'owner');let m=service.compose(u.user.id,contact.id,'בדיקה');m=service.approveMessage(m.id,u.user.id,true,m.revision);let sent=0;service.providers={supports:()=>true,familyMail:async()=>{sent++;return {status:'accepted_by_mail_server'};}};store.create('call','voice',{id:call,phase:'family-review',silence:0,token:l.token,messageId:m.id,messagePresented:m.id,inputNonce:'retry'});await voice(server,'/voice/step?input=retry',{CallSid:call,Digits:'1'});await new Promise(resolve=>setImmediate(resolve));assert.equal(sent,1);assert.equal(store.get('message',m.id).status,'accepted_by_mail_server');});
+test('approved family message can resume after provider was unavailable without reapproval',async t=>{const {server,store,service}=fixture(t);voiceEnv(t);const u=enroll(service),l=service.identity.login(u.user.code,u.pin),call='CA'+'3'.repeat(32),contact=service.approveContact(u.user.id,{name:'contact',email:'test@example.test'},'owner');let m=service.compose(u.user.id,contact.id,'בדיקה');m=service.approveMessage(m.id,u.user.id,true,m.revision);let sent=0;service.providers={supports:()=>true,familyMail:async()=>{sent++;return {status:'accepted_by_mail_server'};}};store.create('call','voice',{id:call,phase:'family-review',silence:0,token:l.token,messageId:m.id,contactId:contact.id,messagePresented:m.id,inputNonce:'retry'});await voice(server,'/voice/step?input=retry',{CallSid:call,Digits:'1'});assert.equal(sent,0);const replay=store.get('call',call);assert.equal(replay.messagePresented,m.id+'@'+m.revision);await voice(server,'/voice/step?input='+replay.inputNonce,{CallSid:call,Digits:'1'});await new Promise(resolve=>setImmediate(resolve));assert.equal(sent,1);assert.equal(store.get('message',m.id).status,'accepted_by_mail_server');});
 test('late transcription cannot answer a different draft question',async t=>{const {server,store,service}=fixture(t);voiceEnv(t);const saved={fetch:global.fetch,key:process.env.OPENAI_API_KEY,sid:process.env.TWILIO_ACCOUNT_SID};t.after(()=>{global.fetch=saved.fetch;for(const [k,v] of [['OPENAI_API_KEY',saved.key],['TWILIO_ACCOUNT_SID',saved.sid]])if(v===undefined)delete process.env[k];else process.env[k]=v;});process.env.OPENAI_API_KEY='test-only';process.env.TWILIO_ACCOUNT_SID='AC'+'a'.repeat(32);let complete;global.fetch=async url=>String(url).includes('api.twilio.com')?new Response(new Uint8Array([1,2,3])):new Promise(resolve=>{complete=()=>resolve(new Response(JSON.stringify({text:'תשובה לשאלה הישנה'})));});const u=enroll(service),l=service.identity.login(u.user.code,u.pin);let d=service.createDraft(u.user.id,false);d=service.confirmProfile(d.id,u.user.id,d.revision);const target=service.setDestination({name:'test',prisons:['בדיקה'],email:'x@example.test',verifiedSource:'test'},'owner');d=service.chooseCourt(d.id,u.user.id,target.id,d.revision);const call='CA'+'4'.repeat(32);store.create('call','voice',{id:call,phase:'draft',silence:0,token:l.token,draftId:d.id,recordNonce:'record'});await voice(server,'/voice/step?record=record',{CallSid:call,RecordingSid:'RE'+'b'.repeat(32),RecordingUrl:'https://api.twilio.com/2010-04-01/Accounts/'+process.env.TWILIO_ACCOUNT_SID+'/Recordings/RE'+'b'.repeat(32)});for(let i=0;i<20&&!complete;i++)await new Promise(resolve=>setImmediate(resolve));assert.ok(complete);d=service.answer(d.id,u.user.id,'תשובה שאושרה במקביל',d.revision);d=service.confirmAnswer(d.id,u.user.id,true,d.revision);complete();for(let i=0;i<20&&store.get('call',call).phase==='processing';i++)await new Promise(resolve=>setImmediate(resolve));assert.equal(store.get('draft',d.id).pending,null);assert.equal(store.get('draft',d.id).revision,d.revision);});
+test('court directory is owner-only, opt-in, and binds the saved number to its source',async t=>{
+ const {server,service}=fixture(t),url='/api/admin/court-faxes';
+ assert.notEqual((await request(server,url)).status,200);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ assert.equal((await request(server,url,{token})).status,403);
+ const {items}= (await request(server,url,{token:admin})).body;
+ assert.equal(items.length,134);
+ assert.equal(new Set(items.map(x=>x.source)).size,134);
+ assert.ok(items.every(x=>/^074\d{7}$/.test(x.fax)&&x.source.startsWith('https://www.gov.il/he/government-service-branches/')));
+ assert.equal(items.filter(x=>x.name.includes('מחוזי')).length,6);
+ const {name,source}=items.find(x=>x.name.includes('מחוזי')&&x.name.includes('חיפה'));
+ const save=body=>request(server,'/api/admin/destinations',{method:'POST',token:admin,body});
+ const prisons=['בדיקה'];
+ for(const body of [{source,prisons},{source,confirmed:true,prisons:[]},{source:'invalid',confirmed:true,prisons}])
+  assert.equal((await save(body)).status,400);
+ assert.equal(service.destinations().length,0);
+ const {item}= (await save({source,confirmed:true,prisons,fax:'0000000000',name:'wrong'})).body;
+ assert.equal(item.name,name);assert.equal(item.fax,'0747937807');assert.equal(item.verifiedSource,source);
+ assert.equal(service.destinations().length,1);
+});
+test('only owner sees the enabled fax trial and credentials stay on server',async t=>{
+ const {server,service}=fixture(t);
+ const keys={ICTFAX_TRIAL_ENABLED:'yes',ICTFAX_TRIAL_ID:'testcase',ICTFAX_TRIAL_NUMBER:'+12025550100',ICTFAX_API_URL:'https://test.invalid/api',ICTFAX_ACCOUNT_ID:'2',ICTFAX_API_TOKEN:'test-secret-only'};
+ for(const key of Object.keys(keys)){
+  const before=process.env[key];
+  t.after(()=>{if(before===undefined)delete process.env[key];else process.env[key]=before;});
+ }
+ const url='/api/admin/fax-trial';
+ process.env.ICTFAX_TRIAL_ENABLED='no';
+ assert.equal((await request(server,url,{token:admin})).status,409);
+ Object.assign(process.env,keys);
+ const support=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(support.id,support.password);
+ assert.equal((await request(server,url,{token})).status,403);
+ const trial=await request(server,url,{token:admin});
+ assert.equal(trial.body.status,'ready');assert.doesNotMatch(trial.text,/test-secret-only|test\.invalid/);
+ assert.equal((await request(server,url+'/send',{method:'POST',token:admin,body:{confirmed:true}})).status,400);
+ assert.equal(service.store.list('fax-trial').length,0);
+});
+test('owner can grant one active regular caller a revocable one day voice test',async t=>{
+ const {service,server,store}=fixture(t),p=enroll(service),u=enroll(service,'987654321'),v=enroll(service,'123456780');
+ const old=process.env.YEMOT_AUDIO_PILOT_CODE;
+ t.after(()=>{if(old===undefined)delete process.env.YEMOT_AUDIO_PILOT_CODE;else process.env.YEMOT_AUDIO_PILOT_CODE=old;});
+ process.env.YEMOT_AUDIO_PILOT_CODE=p.user.code;
+ const set=(a,body,token=admin)=>request(server,'/api/admin/users/'+a.user.id+'/voice-test',{method:'POST',token,body});
+ const grant={enable:true,confirmed:true};
+ const support=service.staff.create('test','support','owner');
+ assert.equal((await set(u,grant,service.staff.login(support.id,support.password).token)).status,403);
+ assert.equal((await set(p,grant)).status,400);
+ assert.equal((await set(u,{enable:true})).status,400);
+ const now=Date.now();
+ assert.equal((await set(u,grant)).status,200);
+ const profile=(await request(server,'/api/admin/users/'+u.user.id,{token:admin})).body;
+ assert.ok(profile.voiceTest.until>=now+86400000&&profile.voiceTest.until<=Date.now()+86400000);
+ assert.equal(profile.voiceTest.pilot,undefined);
+ assert.equal((await set(v,grant)).status,400);
+ assert.equal((await set(u,{enable:false,confirmed:true,revision:profile.voiceTest.revision})).status,200);
+ const account=store.get('user',v.user.id);store.put('user',{...account,trialUntil:1});
+ assert.equal((await set(v,grant)).status,400);
+});
+test('consolidated readiness rejects non-owner, missing prerequisites and caller overrides',async t=>{
+ const {server,service,store}=fixture(t);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ const route='/api/admin/line-access';
+ for(const method of ['POST','GET'])assert.equal((await request(server,route,{method,token})).status,403);
+ const response=await request(server,route,{token:admin});
+ assert.equal(response.status,200);
+ assert.equal(response.body.regular,0);
+ for(const key of ['members','mail','fax','pilot']){
+  const body={key,enable:true,confirmed:true,revision:0};
+  assert.equal((await request(server,route,{token:admin,method:'POST',body})).status,400);
+ }
+ assert.equal(store.list('line-access').length,0);
+});
+test('owner readiness includes court coverage without leaking it to staff or duplicating a destination',async t=>{
+ const {service,server}=fixture(t);
+ const {user}=enroll(service);
+ const owner=path=>request(server,'/api/admin/'+path,{token:admin});
+ const account='users/'+user.id;
+ assert.deepEqual((await owner(account)).body.courtNames,[]);
+ const {source,name}=(await owner('court-faxes')).body.items[0];
+ const save=()=>request(server,'/api/admin/destinations',{token:admin,method:'POST',body:{source,prisons:[user.prison],confirmed:true}});
+ assert.equal((await save()).status,200);assert.equal((await save()).status,409);
+ assert.deepEqual((await owner(account)).body.courtNames,[name]);
+ assert.equal((await owner('status')).body.lineAccess.missingCourt,0);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ assert.equal((await request(server,'/api/admin/status',{token})).body.lineAccess,undefined);
+});
+
+test('personal mail grant is owner only and cannot be activated without speech',async t=>{
+ const before=process.env.YEMOT_AUDIO_PILOT_CODE;
+ t.after(()=>{if(before===undefined)delete process.env.YEMOT_AUDIO_PILOT_CODE;else process.env.YEMOT_AUDIO_PILOT_CODE=before;});
+ process.env.YEMOT_AUDIO_PILOT_CODE='000000';
+ const {server,service,store}=fixture(t);
+ const {user}=enroll(service);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ const body={key:'memberMail',userId:user.id,revision:0,confirmed:true,enable:true};
+ const post=token=>request(server,'/api/admin/line-access',{method:'POST',body,token});
+ assert.equal((await post(token)).status,403);
+ assert.equal((await post(admin)).status,400);
+ assert.equal(store.list('member-mail').length,0);
+ const profile=await request(server,'/api/admin/users/'+user.id,{token:admin});
+ assert.equal(profile.body.memberMail.enabled,false);
+ assert.match(profile.body.memberMail.reason,/דיבור/);
+});
+
+test('owner can correct oversight without losing free membership or the voice grant',async t=>{
+ const old=process.env.YEMOT_AUDIO_PILOT_CODE;
+ t.after(()=>{if(old===undefined)delete process.env.YEMOT_AUDIO_PILOT_CODE;else process.env.YEMOT_AUDIO_PILOT_CODE=old;});
+ process.env.YEMOT_AUDIO_PILOT_CODE='000000';
+ const {server,store,service}=fixture(t),{user,pin}=enroll(service),id=user.id;
+ const profile=async()=> (await request(server,'/api/admin/users/'+id,{token:admin})).body;
+ store.create('voice-test','staff',{id:'single',userId:id,pilot:'000000',until:Date.now()+60000});
+ service.oversight.grant(id,'owner');
+ const login=service.identity.login(user.code,pin);
+ const p=await profile();
+ assert.equal(p.subscription,'free');assert.match(p.memberMail.reason,/פיקוח/);
+ const staff=service.staff.create('test','support','owner');
+ const post=(token,over={})=>request(server,'/api/admin/oversight/revoke',{token,method:'POST',body:{userId:id,revision:p.user.revision,confirmed:true,...over}});
+ assert.equal((await post(service.staff.login(staff.id,staff.password).token)).status,403);
+ assert.equal((await post(admin,{confirmed:false})).status,400);
+ assert.equal((await post(admin,{revision:p.user.revision-1})).status,400);
+ assert.ok(service.identity.authenticate(login.token).user.oversight);
+ assert.equal((await post(admin)).status,200);
+ assert.throws(()=>service.identity.authenticate(login.token));
+ assert.throws(()=>service.oversight.summary(id));
+ const after=await profile();
+ assert.equal(after.subscription,'free');assert.equal(after.user.oversight,false);
+ assert.ok(after.voiceTest.until>Date.now());assert.doesNotMatch(after.memberMail.reason,/פיקוח|מינוי פעיל/);
+ assert.equal((await post(admin)).status,400);
+});
+
+test('combined line requires owner, current oversight, fresh revision and explicit confirmation',async t=>{
+ const {server,service,store}=fixture(t),{user,pin}=enroll(service);
+ const staff=service.staff.create('test','support','owner');
+ const post=(token,enable,revision,confirmed=true)=>request(server,'/api/admin/oversight/member',{token,method:'POST',body:{userId:user.id,revision,enable,confirmed}});
+ assert.equal((await post(admin,true,1)).status,400);
+ service.oversight.grant(user.id,'owner');
+ const session=service.identity.login(user.code,pin);
+ assert.equal((await post(service.staff.login(staff.id,staff.password).token,true,2)).status,403);
+ assert.equal((await post(admin,true,2,false)).status,400);
+ assert.equal((await post(admin,true,1)).status,400);
+ assert.equal((await post(admin,true,2)).status,200);
+ assert.throws(()=>service.identity.authenticate(session.token));
+ assert.equal(store.get('user',user.id).combinedLine,true);
+ assert.equal((await post(admin,false,3)).status,200);
+ assert.equal(store.get('user',user.id).combinedLine,false);
+ assert.equal(store.get('user',user.id).oversight,true);
+});

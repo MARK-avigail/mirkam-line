@@ -1,0 +1,672 @@
+[
+  {
+    "name": "בית המשפט המחוזי - באר שבע - מחוז דרום",
+    "fax": "0747937848",
+    "source": "https://www.gov.il/he/government-service-branches/district_courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית המשפט המחוזי - חיפה",
+    "fax": "0747937807",
+    "source": "https://www.gov.il/he/government-service-branches/district_courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית המשפט המחוזי - ירושלים",
+    "fax": "0747937861",
+    "source": "https://www.gov.il/he/government-service-branches/district_courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית המשפט המחוזי - לוד - מחוז מרכז",
+    "fax": "0747937821",
+    "source": "https://www.gov.il/he/government-service-branches/district_courts_reception_of_the_public_lod"
+  },
+  {
+    "name": "בית המשפט המחוזי - נוף הגליל-נצרת - מחוז הצפון",
+    "fax": "0747937871",
+    "source": "https://www.gov.il/he/government-service-branches/district_courts_reception_of_the_public_nazareth_illit"
+  },
+  {
+    "name": "בית המשפט המחוזי - תל אביב",
+    "fax": "0747937864",
+    "source": "https://www.gov.il/he/government-service-branches/district_courts_reception_of_the_public_tel_aviv"
+  },
+  {
+    "name": "בית הדין האזורי לעבודה - באר שבע - מחוז דרום",
+    "fax": "0747937804",
+    "source": "https://www.gov.il/he/government-service-branches/labor_courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית הדין האזורי לעבודה - בת ים - מחוז תל אביב",
+    "fax": "0747937805",
+    "source": "https://www.gov.il/he/government-service-branches/labor_courts_reception_of_the_public_tel_aviv"
+  },
+  {
+    "name": "בית הדין האזורי לעבודה - חיפה",
+    "fax": "0747937801",
+    "source": "https://www.gov.il/he/government-service-branches/labor_courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית הדין האזורי לעבודה - ירושלים",
+    "fax": "0747937803",
+    "source": "https://www.gov.il/he/government-service-branches/labor_courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית הדין האזורי לעבודה - נוף הגליל-נצרת - מחוז הצפון",
+    "fax": "0747937806",
+    "source": "https://www.gov.il/he/government-service-branches/labor_courts_reception_of_the_public_nazrath"
+  },
+  {
+    "name": "בית הדין הארצי לעבודה",
+    "fax": "0747937802",
+    "source": "https://www.gov.il/he/government-service-branches/national_court_reception_pf_the_public"
+  },
+  {
+    "name": "בית המשפט העליון",
+    "fax": "0747937855",
+    "source": "https://www.gov.il/he/government-service-branches/supreme_court_reception_of_the_public"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הדרום - אילת",
+    "fax": "0747937837",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_eilat"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הדרום - אשדוד",
+    "fax": "0747937852",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_ashdod"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הדרום - אשקלון",
+    "fax": "0747937850",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_ashkelon"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הדרום - באר שבע",
+    "fax": "0747937844",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הדרום - דימונה",
+    "fax": "0747937838",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_dimona"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הדרום - קריית גת",
+    "fax": "0747937836",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_qiryat_gat"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז המרכז - נתניה",
+    "fax": "0747937834",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_netanya"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז המרכז - פתח תקווה",
+    "fax": "0747937832",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_petah_tikva"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז המרכז - ראשון לציון",
+    "fax": "0747937828",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_rishon_lezion"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז המרכז - רחובות",
+    "fax": "0747937824",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_rehovot"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז המרכז - רמלה",
+    "fax": "0747937823",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_ramla"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הצפון - בית שאן",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_bet_shean"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הצפון - טבריה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_tiberias"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הצפון - נוף הגליל-נצרת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_nazareth_illit"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הצפון - צפת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_zefat"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז הצפון - קריית שמונה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_kiryat_shmona"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז חיפה - חדרה",
+    "fax": "0747937813",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_hadera"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז חיפה - חיפה",
+    "fax": "0747937810",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז ירושלים - בית שמש",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_bet_shemesh"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז ירושלים - ירושלים",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית המשפט לנוער - מחוז תל אביב - בת ים",
+    "fax": "0747937867",
+    "source": "https://www.gov.il/he/government-service-branches/juvenile_courts_reception_of_the_public_bat_yam"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הדרום - אילת",
+    "fax": "0747937837",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_eilat"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הדרום - אשדוד",
+    "fax": "0747937852",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_ashdod"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הדרום - באר שבע",
+    "fax": "0747937844",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הדרום - קריית גת",
+    "fax": "0747937836",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_qiryat_gat"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז המרכז - פתח תקווה",
+    "fax": "0747937832",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_petah_tikva"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הצפון - טבריה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_tiberias"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הצפון - נוף הגליל-נצרת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_nazareth_illit"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הצפון - צפת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_zefat"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז הצפון - קריית שמונה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_kiryat_shmona"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז חיפה - חדרה",
+    "fax": "0747937813",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_hadera"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז חיפה - חיפה",
+    "fax": "0747937808",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז חיפה - קריות",
+    "fax": "0747937811",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_krayot"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז ירושלים - ירושלים",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית המשפט לענייני משפחה - מחוז תל אביב - תל אביב",
+    "fax": "0747937869",
+    "source": "https://www.gov.il/he/government-service-branches/family_courts_reception_telaviv_court"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - אריאל",
+    "fax": "0747937846",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_ariel"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - בני ברק",
+    "fax": "0747937817",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_bnei_brak"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - הרצליה",
+    "fax": "0747937818",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_herzliya"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - חדרה",
+    "fax": "0747937819",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_hadera"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - חיפה",
+    "fax": "0747937820",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - ירושלים",
+    "fax": "0747937847",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - כפר סבא",
+    "fax": "0747937827",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_kfar-saba"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - מעלה אדומים",
+    "fax": "0747937853",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_maale_adummim"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - נתניה",
+    "fax": "0747937835",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_netanya"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - פתח תקווה",
+    "fax": "0747937839",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_maale_petah_tikva"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - קריות",
+    "fax": "0747937812",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_krayot"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - קריית ארבע חברון",
+    "fax": "0747937854",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_kiryat_arba"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - רמת גן",
+    "fax": "0747937840",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_ramat-gan"
+  },
+  {
+    "name": "בית המשפט לעניינים מקומיים - תל אביב יפו",
+    "fax": "0747937845",
+    "source": "https://www.gov.il/he/government-service-branches/local_affairs_court_reception_of_the_public_tel_aviv"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הדרום - אילת",
+    "fax": "0747937837",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_eilat"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הדרום - אשדוד",
+    "fax": "0747937852",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_ashdod"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הדרום - אשקלון",
+    "fax": "0747937850",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_ashkelon"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הדרום - באר שבע",
+    "fax": "0747937844",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הדרום - דימונה",
+    "fax": "0747937838",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_dimona"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הדרום - קריית גת",
+    "fax": "0747937836",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_qiryat_gat"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז המרכז - כפר סבא",
+    "fax": "0747937825",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_kfar_saba"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז המרכז - נתניה",
+    "fax": "0747937834",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_netanya"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז המרכז - פתח תקווה",
+    "fax": "0747937832",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_petah_tikva"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז המרכז - ראשון לציון",
+    "fax": "0747937828",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_rishonlezion"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז המרכז - רחובות",
+    "fax": "0747937824",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_rehovot"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז המרכז - רמלה",
+    "fax": "0747937823",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_ramla"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - בית שאן",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_bet_shean"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - טבריה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_tiberias"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - מסעדה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_masade"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - נוף הגליל-נצרת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_nazareth_illit"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - עפולה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_afula"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - צפת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_zefat"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - קצרין",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_qatzrin"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז הצפון - קריית שמונה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_kiryat_shmona"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז חיפה - חדרה",
+    "fax": "0747937813",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_hadera"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז חיפה - חיפה",
+    "fax": "0747937808",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז חיפה - עכו",
+    "fax": "0747937815",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_akko"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז חיפה - קריות",
+    "fax": "0747937811",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_krayot"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז ירושלים - בית שמש",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_bet_shemesh"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז ירושלים - ירושלים",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז תל אביב - בת ים",
+    "fax": "0747937868",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_bat_yam"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז תל אביב - הרצליה",
+    "fax": "0747937865",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_herzliya"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז תל אביב - רחוב ויצמן, תל אביב יפו",
+    "fax": "0747937868",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_tel_aviv"
+  },
+  {
+    "name": "בית המשפט לתביעות קטנות - מחוז תל אביב - רחוב שוקן, תל אביב יפו",
+    "fax": "0747937868",
+    "source": "https://www.gov.il/he/government-service-branches/courts_reception_of_the_public_tel_aviv_schocken"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז הדרום - אילת",
+    "fax": "0747937837",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_eilat"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז הדרום - אשדוד",
+    "fax": "0747937852",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_ashdod"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז הדרום - באר שבע",
+    "fax": "0747937844",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז המרכז - פתח תקווה",
+    "fax": "0747937833",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_petah_tikva"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז הצפון - טבריה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_tiberias"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז הצפון - נוף הגליל-נצרת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_nazareth_illit"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז הצפון - צפת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_zefat"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז חיפה - חדרה",
+    "fax": "0747937813",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_hadera"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז חיפה - חיפה",
+    "fax": "0747937808",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז חיפה - עכו",
+    "fax": "0747937815",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_akko"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז ירושלים - ירושלים",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית המשפט לתעבורה - מחוז תל אביב - בת ים",
+    "fax": "0747937866",
+    "source": "https://www.gov.il/he/government-service-branches/traffic_courts_reception_of_the_public_tel_aviv"
+  },
+  {
+    "name": "בית משפט השלום (אזרחי) - מחוז המרכז - כפר סבא",
+    "fax": "0747937825",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_kfar_saba"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הדרום - אילת",
+    "fax": "0747937837",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_eilat"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הדרום - אשדוד",
+    "fax": "0747937852",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_ashdod"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הדרום - אשקלון",
+    "fax": "0747937850",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_ashkelon"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הדרום - באר שבע",
+    "fax": "0747937844",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_beer_sheva"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הדרום - דימונה",
+    "fax": "0747937838",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_dimona"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הדרום - קריית גת",
+    "fax": "0747937836",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_qiryat_gat"
+  },
+  {
+    "name": "בית משפט השלום - מחוז המרכז - נתניה",
+    "fax": "0747937834",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_netanya"
+  },
+  {
+    "name": "בית משפט השלום - מחוז המרכז - פתח תקווה",
+    "fax": "0747937832",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_petah_tikva"
+  },
+  {
+    "name": "בית משפט השלום - מחוז המרכז - ראשון לציון",
+    "fax": "0747937828",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_rishon_lezion"
+  },
+  {
+    "name": "בית משפט השלום - מחוז המרכז - רחובות",
+    "fax": "0747937824",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_rehovot"
+  },
+  {
+    "name": "בית משפט השלום - מחוז המרכז - רמלה",
+    "fax": "0747937823",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_ramla"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - בית שאן",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_bet_shean"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - טבריה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_tiberias"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - מסעדה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_massada"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - נוף הגליל-נצרת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_nazareth_illit"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - עפולה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_afula"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - צפת",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_zefat"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - קצרין",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_katsrin"
+  },
+  {
+    "name": "בית משפט השלום - מחוז הצפון - קריית שמונה",
+    "fax": "0747937870",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_kiryat_shmona"
+  },
+  {
+    "name": "בית משפט השלום - מחוז חיפה - חדרה",
+    "fax": "0747937813",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_hadera"
+  },
+  {
+    "name": "בית משפט השלום - מחוז חיפה - חיפה",
+    "fax": "0747937808",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_haifa"
+  },
+  {
+    "name": "בית משפט השלום - מחוז חיפה - עכו",
+    "fax": "0747937815",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_akko"
+  },
+  {
+    "name": "בית משפט השלום - מחוז חיפה - קריות",
+    "fax": "0747937811",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_krayot"
+  },
+  {
+    "name": "בית משפט השלום - מחוז ירושלים - בית שמש",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_bet_shemesh"
+  },
+  {
+    "name": "בית משפט השלום - מחוז ירושלים - ירושלים",
+    "fax": "0747937862",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_jerusalem"
+  },
+  {
+    "name": "בית משפט השלום - מחוז תל אביב - בת ים",
+    "fax": "0747937868",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_bat_yam"
+  },
+  {
+    "name": "בית משפט השלום - מחוז תל אביב - הרצליה",
+    "fax": "0747937865",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_herzliya"
+  },
+  {
+    "name": "בית משפט השלום - מחוז תל אביב - רחוב ויצמן, תל אביב יפו *",
+    "fax": "0747937868",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_tel_aviv"
+  },
+  {
+    "name": "בית משפט השלום - מחוז תל אביב - רחוב שוקן, תל אביב יפו *",
+    "fax": "0747937868",
+    "source": "https://www.gov.il/he/government-service-branches/magistrates_courts_reception_of_the_public_tel_aviv_schocken"
+  }
+]

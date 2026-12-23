@@ -206,12 +206,12 @@ async function renderDraft(){draft=(await api('drafts/'+draft.id)).draft;clear(d
   const r=await api('drafts/'+draft.id+'/package');for(const doc of r.documents){const box=node('section');box.append(node('h3',doc.title),node('pre',doc.text));button('הקראה',()=>speak(doc.text),box);for(const ext of ['pdf','docx'])button('הורדת '+ext.toUpperCase(),async()=>{const blob=await api('drafts/'+draft.id+'/'+ext+'?kind='+doc.kind,'GET',undefined,false,true);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=doc.kind+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);},box);pane.append(box);}
   const key=input('שם הפרט לתיקון (למשל facts או relief)');button('תיקון פרט',()=>action('edit',{key:key.value}));
   const file=input('צירוף נספח PDF או תמונה','file');file.accept='.pdf,.png,.jpg,.jpeg';button('צירוף הקובץ',async()=>{const f=file.files[0];if(!f)throw Error('בחרו קובץ.');const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(f);});return action('attach',{name:f.name,mime:f.type,base64});});
-  const channel=document.createElement('select');for(const [value,label]of [['email','מייל'],['fax','פקס'],['both','שניהם']]){const o=node('option',label);o.value=value;channel.append(o);}pane.append(channel);button('בדיקת יעד לפני שליחה',()=>action('offer',{targetId:draft.court.id,channel:channel.value}));
-  if(draft.approval){const targets=await api('destinations'),target=targets.items.find(t=>t.id===draft.approval.targetId);pane.append(node('p',`יעד: ${target?.name}. מייל: ${target?.email}. פקס: ${target?.fax}. ערוץ: ${draft.approval.channel}`));if(!draft.approval.confirmed)button('בדקתי את כל החבילה והיעד — אישור',()=>action('approve',{nonce:draft.approval.nonce,accept:true}));else button('שליחה מאושרת',async()=>{const sent=await api('drafts/'+draft.id+'/send','POST',{revision:draft.revision});clear('מצב משלוח');pane.append(node('p',sent.delivery.status));});}
+  const channel=document.createElement('select');for(const [value,label]of [['email','מייל']]){const o=node('option',label);o.value=value;channel.append(o);}pane.append(channel);button('בדיקת יעד לפני שליחה',()=>action('offer',{targetId:draft.court.id,channel:channel.value}));
+  if(draft.approval){const targets=await api('destinations'),target=targets.items.find(t=>t.id===draft.approval.targetId);pane.append(node('p',`יעד: ${target?.name}. מייל: ${target?.email}. פקס: ${target?.fax}. ערוץ: ${draft.approval.channel}`));if(draft.approval.channel!=='email')pane.append(node('p','שליחת פקס אינה זמינה. כדי לשלוח במייל יש לבחור יעד ולאשר מחדש.'));else if(!draft.approval.confirmed)button('בדקתי את כל החבילה והיעד — אישור',()=>action('approve',{nonce:draft.approval.nonce,accept:true}));else button('שליחה מאושרת',async()=>{const sent=await api('drafts/'+draft.id+'/send','POST',{revision:draft.revision});clear('מצב משלוח');pane.append(node('p',sent.delivery.status));});}
 }
 function renderConversation(){clear(conversation.name);for(const m of conversation.messages){const p=node('p',(m.role==='user'?'אתם: ':'העוזר: ')+m.text);p.className='message';pane.append(p);}const text=input('מה תרצו לשאול או להוסיף?','textarea');button('הקלטה',()=>audio(text));button('שליחה לעוזר',async()=>{conversation=(await api('conversations/'+conversation.id+'/chat','POST',{text:text.value,revision:conversation.revision})).item;renderConversation();});}
 function renderMessage(c){clear('בדיקת הודעה אל '+c.name);pane.append(node('pre',message.text));button('הקראה',()=>speak(message.text));button('אישור התוכן והנמען',async()=>{message=(await api('messages/'+message.id+'/approve','POST',{accept:true,revision:message.revision})).item;renderMessage(c);});if(message.status==='approved')button('שליחה',async()=>{message=(await api('messages/'+message.id+'/send','POST',{revision:message.revision})).item;clear('הודעה שמורה');pane.append(node('p',message.status));});}
-function adminForm(title,fields,onSubmit){const p=$('admin-pane');p.replaceChildren(node('h3',title));const inputs={};fields.forEach(([key,label,type])=>inputs[key]=input(label,type||'text',p));button('שמירה',async()=>{await onSubmit(Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.type==='checkbox'?i.checked:i.value])));if($('status').textContent==='מבצעים את הפעולה…')$('status').textContent='הפרטים נשמרו.';reveal($('status'));},p);reveal(p);}
+function adminForm(title,fields,onSubmit){const p=$('admin-pane');p.replaceChildren(node('h3',title));const inputs={};fields.forEach(([key,label,type])=>inputs[key]=input(label,type||'text',p));button('שמירה',async()=>{await onSubmit(Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.type==='checkbox'?i.checked:i.value])));if($('status').textContent==='מבצעים את הפעולה…')$('status').textContent='הפרטים נשמרו.';reveal($('status'));},p);reveal(p);return inputs;}
 function showCredentials(name,credentials){
  clearCredentials();const p=$('admin-pane');p.replaceChildren(node('h3','פרטי כניסה עבור '+name));
  const panel=node('section');credentialPanel=panel;panel.className='credential-card';
@@ -245,7 +245,7 @@ function openContactForm(id){
  adminForm('אישור איש קשר למשתמש שנבחר',[['name','שם איש קשר'],['email','כתובת מייל','email']],async data=>{await api('admin/users/'+id+'/contacts','POST',data,true);await openUser(id,'contacts');});
  button('ביטול וחזרה לתיק המשתמש',()=>openUser(id,'contacts'),$('admin-pane'));
 }
-function mailStatus(value){return ({review:'ממתינה לאישור תוכן ונמען',approved:'מאושרת לשליחה',sending:'בתהליך שליחה',accepted_by_mail_server:'התקבלה אצל שרת המייל — הגעה לתיבה טרם אומתה',delivery_unknown:'מצב השליחה אינו ודאי — יש לבדוק לפני ניסיון נוסף',received:'הודעה שהתקבלה',accepted_by_fax_provider:'הפקס התקבל אצל הספק — המסירה טרם אושרה',fax_delivered:'ספק הפקס אישר מסירה',fax_failed:'שידור הפקס נכשל — אין שליחה חוזרת אוטומטית'})[value]||value;}
+function mailStatus(value){return ({review:'ממתינה לאישור תוכן ונמען',approved:'מאושרת לשליחה',sending:'בתהליך שליחה',accepted_by_mail_server:'התקבלה אצל שרת המייל — הגעה לתיבה טרם אומתה',delivery_unknown:'מצב השליחה אינו ודאי — יש לבדוק לפני ניסיון נוסף',received:'הודעה שהתקבלה',accepted_by_fax_provider:'הפקס התקבל אצל הספק — המסירה טרם אושרה',fax_delivered:'הפקס נמסר למכשיר היעד. יש לוודא קליטה בתיק מול המזכירות',fax_failed:'שידור הפקס נכשל — אין שליחה חוזרת אוטומטית'})[value]||value;}
 function composeAdminMail(userId,contacts){
  const p=$('admin-pane');clearCredentials();p.replaceChildren(node('h2','כתיבת הודעה מתוך תיק המשתמש'));
  const available=contacts.filter(c=>c.active&&c.approved);
@@ -261,21 +261,94 @@ function reviewAdminMail(userId,item,contact){
  if(item.status==='approved')button('שליחת המייל',async()=>{const r=await api('admin/users/'+userId+'/messages/'+item.id+'/send','POST',{revision:item.revision},true);reviewAdminMail(userId,r.item,contact);},p);
  button('חזרה להודעות המשתמש',()=>openUser(userId,'messages'),p);
 }
+function phonebookPanel(content,id,r){
+ const b=r.phonebook||{revision:0,enabled:false,entries:[]};
+ const update=async data=>{
+   await api('admin/users/'+id+'/phonebook','POST',{...data,revision:b.revision},true);
+   await openUser(id,'phonebook');
+ };
+ content.append(node('h3','ספר טלפונים · שלוחה 6'),node('p','רק בעלת המערכת יכולה לאשר גישה ויעדים. חיבור בפועל דורש גם שלוחה מוגנת ומאושרת אצל ספק הטלפוניה.'));
+ if(!b.enabled){
+   button('אישור VIP לספר הטלפונים',async()=>{
+     if(window.confirm('לאשר ספר טלפונים עבור '+r.user.name+'?'))await update({action:'grant',confirm:true});
+   },content);
+   return;
+ }
+ for(const e of b.entries){
+   const row=node('div');
+   row.append(node('p','מקש '+e.digit+' · '+e.name+' · '+e.phone+((r.routedKeys||[]).includes(e.digit)?' · הוגדר נתיב, נדרשת בדיקה':' · ממתין לחיבור')));
+   button('הסרת '+e.name,async()=>{
+     if(window.confirm('להסיר את '+e.name+'?'))await update({action:'remove',digit:e.digit});
+   },row);
+   content.append(row);
+ }
+ const key=input('מקש פנוי או להחלפה (1 עד 6 או 9)','text',content);
+ const label=input('שם להשמעה','text',content);
+ const number=input('מספר ישראלי מאושר','tel',content);
+ number.dir='ltr';
+ button('אישור יעד ושמירה',async()=>{
+   const digit=key.value.trim(),name=label.value.trim(),phone=number.value.trim();
+   const existing=b.entries.find(e=>e.digit===digit);
+   if(window.confirm((existing?'להחליף את '+existing.name+'? ':'')+'לאשר עבור '+r.user.name+' את '+name+' במספר '+phone+' במקש '+digit+'?'))
+     await update({action:'assign',digit,name,phone,confirm:true});
+ },content);
+ button('ביטול VIP ומחיקת היעדים',async()=>{
+   if(window.confirm('לבטל את הגישה ולמחוק את ספר הטלפונים של '+r.user.name+'?'))await update({action:'revoke'});
+ },content);
+}
 async function openUser(id,tab='profile'){
  const r=await api('admin/users/'+id,'GET',undefined,true);selectedUserId=id;enterArea('management');const p=$('admin-pane');p.replaceChildren();backToUsers(p);
  p.append(node('h1',r.user.name),node('p',r.user.prison+' · '+(r.user.active===false?'מושעה':'פעיל')));
  const tabs=node('nav');tabs.className='profile-tabs';tabs.setAttribute('aria-label','תיק משתמש');const content=node('div');content.className='profile-content';
- const labels=[['profile','פרטים'],['drafts','עתירות'],['messages','הודעות'],['deliveries','משלוחים'],...(adminRole==='owner'?[['faxes','פקסים שהתקבלו'],['recordings','הקלטות']]:[]),['conversations','שיחות'],['contacts','אנשי קשר'],['tickets','פניות']];
+ const labels=[['profile','פרטים'],['drafts','עתירות'],['messages','הודעות'],['deliveries','משלוחים'],...(adminRole==='owner'?[['faxes','פקסים שהתקבלו'],['recordings','הקלטות'],['phonebook','ספר טלפונים']]:[]),['conversations','שיחות'],['contacts','אנשי קשר'],['tickets','פניות']];
  const render=key=>{
   stopRecordingPlayback();clearCredentials();content.replaceChildren();for(const b of tabs.children)b.setAttribute('aria-current',b.datasetTab===key?'page':'false');
   if(key==='profile'){
    for(const [label,value] of [['שם',r.user.name],['מספר זהות',r.user.identity],['מספר אסיר',r.user.prisonerNumber],['בית סוהר',r.user.prison],['אגף',r.user.wing]]){const row=node('p');row.append(node('strong',label+': '),node('span',value||'לא צוין'));content.append(row);}
    button(r.user.active===false?'ביטול חסימת משתמש':'חסימת משתמש',async()=>{const active=r.user.active===false;if(!window.confirm((active?'לבטל את החסימה של ':'לחסום את ')+r.user.name+'? '+(active?'תתאפשר כניסה מחדש.':'החיבורים הקיימים יבוטלו. הנתונים יישמרו.')))return;await api('admin/users/'+id+'/status','POST',{active},true);await openUser(id);},content);
+   if(adminRole==='owner'&&r.courtNames){
+    content.append(node('p','מינוי — '+({paid:'בתשלום',trial:'ניסיון',expired:'פג תוקף',free:'ללא חיוב'}[r.subscription]||'דורש בדיקה')),
+     node('p','בתי משפט לבית הסוהר — '+(r.courtNames.join(', ')||'טרם שויך יעד')));
+    button('בחירת בית משפט לבית הסוהר',()=>courtDirectory(r.user),content);
+   }
+   if(adminRole==='owner'&&r.user.oversight){
+    const combined=r.user.combinedLine===true;
+    content.append(node('strong',combined?'שירותי מנוי ופיקוח פעילים יחד. בתפריט הראשי מקש 9 לפיקוח.':'פיקוח טלפוני פעיל. יש גישה למידע של אחרים והכניסה לקו המנויים חסומה.'));
+    button(combined?'הפסקת השילוב בקו':'שילוב מנוי ופיקוח בקו',async()=>{
+     if(!window.confirm(combined?'להפסיק את הגישה המשולבת לקו ולשמור את הרשאת הפיקוח?':'לאשר ל'+r.user.name+' שירותי מנוי ודיבור מתמשך לפי מכסה, לצד פיקוח במקש 9? פיקוח מאפשר לשמוע שיחות ומסמכים של אחרים ולחסום חשבונות. השימוש בדיבור עשוי לעלות כסף. מייל וספר טלפונים דורשים אישורים נפרדים. החיבורים הקיימים ינותקו.'))return;
+     await api('admin/oversight/member','POST',{userId:id,revision:r.user.revision,confirmed:true,enable:!combined},true);
+     await openUser(id);
+    },content);
+    button('ביטול פיקוח טלפוני',async()=>{
+     if(!window.confirm('לבטל פיקוח עבור '+r.user.name+'? הגישה למידע של אחרים תבוטל והחיבורים הקיימים ינותקו. המינוי ללא חיוב והרשאות הדיבור והדואר הקיימות יישמרו.'))return;
+     await api('admin/oversight/revoke','POST',{userId:id,revision:r.user.revision,confirmed:true},true);
+     await openUser(id);
+    },content);
+   }
+   if(adminRole==='owner'&&r.memberMail){
+    const {enabled,reason,revision}=r.memberMail;
+    content.append(node('p','מייל משפחתי בשלוחה 4 — '+(enabled?'אושר':'טיוטות בלבד')+(reason?' · '+reason:'')));
+    if(enabled||!reason)button(enabled?'ביטול הרשאת מייל משפחתי':'אישור מייל משפחתי',async()=>{
+     if(!window.confirm(enabled?'לבטל את הרשאת המייל של '+r.user.name+'?':'לאפשר ל'+r.user.name+' לשלוח מייל למשפחה בשלוחה 4? כל הודעה תוקרא ותישלח רק אחרי אישור ולאיש קשר מאושר. ההרשאה נשמרת גם בחידוש המינוי ודורשת גישה לדיבור.'))return;
+     await api('admin/line-access','POST',{key:'memberMail',userId:id,enable:!enabled,confirmed:true,revision},true);
+     await openUser(id);
+    },content);
+   }
+   if(adminRole==='owner'&&r.voiceTest&&!r.user.combinedLine){
+    const {until,revision,eligible}=r.voiceTest;
+    if(until)content.append(node('p','בדיקת הדיבור אושרה עד '+new Date(until).toLocaleString('he-IL',{timeZone:'Asia/Jerusalem'})+' שעון ישראל.'));
+    if(eligible||until)button(until?'ביטול בדיקת דיבור':'אישור בדיקת דיבור ל־24 שעות',async()=>{
+     if(!window.confirm(until?'לבטל את בדיקת הדיבור של '+r.user.name+'?':'לאפשר ל'+r.user.name+' להקליט ולדבר עם ליין ל־24 שעות? השימוש עשוי לעלות כסף. מייל משפחתי דורש הרשאה נפרדת. אין הרשאה לשליחת עתירה.'))return;
+     await api('admin/users/'+id+'/voice-test','POST',{enable:!until,confirmed:true,revision},true);
+     await openUser(id);
+    },content);
+   }
    button('קוד משתמש למסירה',async()=>{const result=await api('admin/users/'+id+'/code','GET',undefined,true);showCredentials(r.user.name,{code:result.code});button('חזרה לתיק המשתמש',()=>openUser(id),$('admin-pane'));},content);
    button('איפוס PIN',async()=>{if(!window.confirm('לאפס את ה-PIN של '+r.user.name+'? הקוד הקודם לא יעבוד והחיבורים הקיימים יבוטלו.'))return;const result=await api('admin/users/'+id+'/reset','POST',{},true);showCredentials(r.user.name,result.result);button('חזרה לתיק המשתמש',()=>openUser(id),$('admin-pane'));},content);
-   if(adminRole==='owner'){const extra=node('details');extra.className='advanced-permissions';extra.append(node('summary','הרשאות פיקוח מיוחדות'),node('p','פיקוח מאפשר גישה למידע של משתמשים אחרים וכולל מינוי ללא חיוב. אינו הרשאת ניהול באפליקציה.'));if(r.user.oversight)extra.append(node('p','פיקוח טלפוני כבר מופעל.'));else button('הענקת פיקוח טלפוני',async()=>{if(!window.confirm('להעניק ל-'+r.user.name+' גישה לשיחות, מסמכים וחשבונות של אחרים?'))return;await api('admin/oversight','POST',{userId:id},true);await openUser(id);},extra);content.append(extra);}
+   if(adminRole==='owner'){const extra=node('details');extra.className='advanced-permissions';extra.append(node('summary','הרשאות פיקוח מיוחדות'),node('p','פיקוח מאפשר גישה למידע של משתמשים אחרים וכולל מינוי ללא חיוב. אינו הרשאת ניהול באפליקציה.'));if(r.user.oversight)extra.append(node('p','פיקוח טלפוני כבר מופעל.'));else button('הענקת פיקוח טלפוני',async()=>{if(!window.confirm('להעניק ל-'+r.user.name+' גישה לשיחות, מסמכים וחשבונות של אחרים? לאחר מכן תידרש הסכמה נפרדת לשילוב בקו המנויים.'))return;await api('admin/oversight','POST',{userId:id},true);await openUser(id);},extra);content.append(extra);}
    return;
   }
+  if(key==='phonebook'&&adminRole==='owner')return phonebookPanel(content,id,r);
   if(key==='recordings'){
    content.append(node('p','קטעי דיבור שמורים של המשתמש. זו אינה הקלטה רציפה של השיחה.'));
    const recordings=r.recordings||[];
@@ -299,7 +372,7 @@ async function openUser(id,tab='profile'){
    return;
   }
   const items=r[key]||[];if(!items.length)content.append(node('p','אין פריטים בתיק זה.'));
-  for(const item of items){const card=node('section');card.className='profile-record';card.append(node('h3',key==='messages'?(item.direction==='incoming'?'תשובה מהמשפחה':'הודעה למשפחה'):(item.name||item.answers?.subject||item.status||'פריט')));if(key==='faxes'){card.append(node('p','פקס שהתקבל · '+item.pages+' עמודים'));button('הורדת המסמך המקורי',()=>downloadIncomingFax(item),card);}else if(key==='deliveries'){card.append(node('p',mailStatus(item.status)),node('p','אישור מסירת פקס אינו אישור קליטת מסמך בבית המשפט.'));if(item.channel==='fax'&&item.receipt?.provider==='interfax'&&item.receipt.providerId)button('בדיקת מצב הפקס',async()=>{await api('admin/users/'+id+'/deliveries/'+item.id+'/refresh','POST',{},true);await openUser(id,'deliveries');},card);}else if(key==='drafts')button('פתיחת העתירה',()=>showAdminDocuments(item.id,id),card);else if(key==='contacts'){const address=node('p',item.email);address.dir='ltr';card.append(address,node('p',item.approved&&item.active?'מאושר ופעיל':'לא פעיל'));}else card.append(node('pre',key==='conversations'?(item.messages||[]).map(m=>m.text).join('\n'):item.text||''));if(key==='messages'){card.append(node('p',mailStatus(item.status)));const c=(r.contacts||[]).find(c=>c.id===item.contactId);if(c)card.append(node('p',(item.direction==='incoming'?'מאת: ':'אל: ')+c.name));if(item.createdAt)card.append(node('p',new Date(item.createdAt).toLocaleString('he-IL')));if(c&&item.direction==='outgoing'&&['review','approved'].includes(item.status))button('פתיחת הודעה לבדיקה',()=>reviewAdminMail(id,item,c),card);}content.append(card);}
+  for(const item of items){const card=node('section');card.className='profile-record';card.append(node('h3',key==='messages'?(item.direction==='incoming'?'תשובה מהמשפחה':'הודעה למשפחה'):(item.name||item.answers?.subject||item.status||'פריט')));if(key==='faxes'){card.append(node('p','פקס שהתקבל · '+item.pages+' עמודים'));button('הורדת המסמך המקורי',()=>downloadIncomingFax(item),card);}else if(key==='deliveries'){card.append(node('p',mailStatus(item.status)),node('p','אישור מסירת פקס אינו אישור קליטת מסמך בבית המשפט.'));if(item.channel==='fax'&&item.canRefreshFax===true&&item.receipt?.providerId)button('בדיקת מצב הפקס',async()=>{await api('admin/users/'+id+'/deliveries/'+item.id+'/refresh','POST',{},true);await openUser(id,'deliveries');},card);}else if(key==='drafts')button('פתיחת העתירה',()=>showAdminDocuments(item.id,id),card);else if(key==='contacts'){const address=node('p',item.email);address.dir='ltr';card.append(address,node('p',item.approved&&item.active?'מאושר ופעיל':'לא פעיל'));}else card.append(node('pre',key==='conversations'?(item.messages||[]).map(m=>m.text).join('\n'):item.text||''));if(key==='messages'){card.append(node('p',mailStatus(item.status)));const c=(r.contacts||[]).find(c=>c.id===item.contactId);if(c)card.append(node('p',(item.direction==='incoming'?'מאת: ':'אל: ')+c.name));if(item.createdAt)card.append(node('p',new Date(item.createdAt).toLocaleString('he-IL')));if(c&&item.direction==='outgoing'&&['review','approved'].includes(item.status))button('פתיחת הודעה לבדיקה',()=>reviewAdminMail(id,item,c),card);}content.append(card);}
   if(key==='messages'&&adminRole==='owner')button('כתיבת הודעה',()=>composeAdminMail(id,r.contacts||[]),content);
   if(key==='contacts')button('הוספת איש קשר ואישורו',()=>openContactForm(id),content);
  };
@@ -310,16 +383,51 @@ async function downloadIncomingFax(item){
  const blob=await api('admin/fax-inbox/'+item.id+'/file','GET',undefined,true,true),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='received-fax.'+(item.mime==='application/pdf'?'pdf':'tiff');a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
+async function showFaxTrial(){
+ const result=await api('admin/fax-trial','GET',undefined,true);
+ const p=$('admin-pane');
+ const label={ready:'מוכן לבדיקה',preparing:'ההכנה החלה. אם היא נקטעה, יש לבדוק את המצב בשרת.',
+  not_sent:'ההכנה נעצרה לפני שידור',delivery_unknown:'השידור דורש בירור. אין לשלוח שוב.',
+  accepted_by_fax_provider:'השידור בטיפול. המסירה טרם אומתה.',
+  fax_failed:'השידור נכשל',fax_delivered:'הספק אישר מסירת עמוד אחד. בדקו שהעמוד התקבל וקריא.'};
+ p.replaceChildren(node('h2','בדיקת פקס'),node('p',label[result.status]||'מצב לא ידוע'));
+ const check=node('p');
+ button('בדיקת גישה לחשבון ללא שידור',async()=>{
+  check.textContent='';
+  await api('admin/fax-trial/check','POST',{},true);
+  check.textContent='החשבון זוהה. הרשאות השידור והמסירה עדיין דורשות בדיקה.';
+ },p);
+ p.append(check);
+ if(result.providerId)p.append(node('p','מזהה שידור '+result.providerId));
+ if(result.status==='ready'){
+  p.append(node('p','עמוד דמה אחד ללא מידע אישי. ייתכן חיוב. יש לוודא שהיעד בשליטתך.'));
+  const number=node('strong',result.number);number.dir='ltr';p.append(number);
+  button('שליחת עמוד בדיקה',async()=>{
+   if(!window.confirm('לאשר שידור אחד בתשלום למספר '+result.number+' שבשליטתך?'))return;
+   try{await api('admin/fax-trial/send','POST',{number:result.number,trial:result.trial,confirmed:true},true);}
+   finally{if(adminSession)await showFaxTrial();}
+  },p);
+ }
+ if(['delivery_unknown','accepted_by_fax_provider'].includes(result.status))
+  button('בירור מסירה ללא שליחה נוספת',async()=>{await api('admin/fax-trial/refresh','POST',{},true);await showFaxTrial();},p);
+ const incoming=input('מזהה שידור של פקס בדיקה נכנס','text',p);
+ button('קליטת המקור לארכיון',async()=>{
+  await api('admin/fax-trial/receive','POST',{transmission:incoming.value.trim()},true);
+  await showFaxInbox();
+ },p);
+ button('חזרה לארכיון',showFaxInbox,p);
+}
 async function showFaxInbox(){
  const [result,users]=await Promise.all([api('admin/fax-inbox','GET',undefined,true),api('admin/users','GET',undefined,true)]);
  const p=$('admin-pane');p.replaceChildren();p.append(node('h2','פקסים שהתקבלו'),node('p','בדקו את המסמך המקורי ובחרו את המשתמש שאליו הוא שייך.'));
- button('בדיקת פקסים נכנסים',async()=>{await api('admin/fax-inbox','POST',{},true);await showFaxInbox();},p);
+ if(result.trialEnabled)button('בדיקת שליחה וקבלה',showFaxTrial,p);
+ if(result.configured)button('בדיקת פקסים נכנסים',async()=>{await api('admin/fax-inbox','POST',{},true);await showFaxInbox();},p);
  if(result.error)p.append(node('p','בדיקת הפקס האחרונה לא הושלמה. המסמכים שנקלטו נשמרו.'));
- if(!result.configured)p.append(node('p','פרטי חשבון הפקס טרם הוגדרו בשרת.'));
+ if(!result.configured)p.append(node('p','סריקה אוטומטית של פקסים אינה פעילה. המסמכים השמורים נשארים נגישים.'));
  if(result.scan?.olderPending)p.append(node('p','נותרו פקסים ישנים לסריקה. הבדיקה הבאה תמשיך מהם.'));
  if(!result.items.length)p.append(node('p','עדיין לא נקלטו פקסים.'));
  for(const item of result.items){
-  const card=node('section');card.className='profile-record';card.append(node('h3',item.userId?'פקס משויך':'פקס ממתין לשיוך'),node('p','שולח כפי שדווח: '+(item.sender||'לא צוין')+' · עמודים: '+item.pages));
+  const card=node('section');card.className='profile-record';card.append(node('h3',item.userId?'פקס משויך':'פקס ממתין לשיוך'),node('p','שולח כפי שדווח: '+(item.sender||'לא צוין')+' · עמודים: '+(item.pages||'לא דווח')));
   button('הורדת המסמך המקורי',()=>downloadIncomingFax(item),card);
   const select=document.createElement('select');select.setAttribute('aria-label','המשתמש שאליו שייך הפקס');const blank=node('option','בחירת משתמש');blank.value='';select.append(blank);
   for(const user of users.items){const option=node('option',user.name+' · '+user.prison+' · '+(user.prisonerNumber||''));option.value=user.id;select.append(option);}select.value=item.userId||'';card.append(select);
@@ -328,9 +436,47 @@ async function showFaxInbox(){
  }
  reveal(p);
 }
-$('admin-status').onclick=()=>run(async()=>{
+function lineAccess(p,r){
+ if(!r?.policy)return;
+ const box=node('section');box.className='connection-card';p.append(box);
+ box.append(node('h3','מוכנות הקו · גרסה מרוכזת'));
+ const row=(name,value)=>{const item=node('p');item.append(node('strong',name+' — '),node('span',value));box.append(item);};
+ row('כניסה',r.member?'תפריט מנויים מוגדר':'יש לבדוק את הגדרת תפריט המנויים');
+ row('מנויים רגילים פעילים',String(r.regular));
+ row('דיבור',!r.audio?'החיבור הקולי חסר':r.regularAudio?'פתוח למנויים פעילים':r.extraId?'חשבון הפיילוט ומנוי בדיקה נוסף':'מוגבל לפיילוט');
+ row('1 · עתירות',!r.pilotId?'אין חשבון פיילוט פעיל':r.pilotCourt?'בית משפט משויך לפיילוט':'נדרש שיוך בית משפט לפיילוט');
+ row('מנויים רגילים ללא שיוך',String(r.missingCourt));
+ row('2 · מסמכים',r.petitionEmail||r.petitionFax?'ערוץ משלוח מוגדר':'הכנה ושמירה בלבד');
+ row('3 · ליין',r.audio?'נדרשת שיחת בדיקה והמשך שיחה שמורה':'הקלטה אינה מוגדרת');
+ row('4 · דואר משפחתי בפיילוט',!r.smtp?'הגדרות המייל חסרות':!r.pilotContact?'חסר איש קשר לפיילוט':r.pilotMail?'שליחה לפיילוט באישור המתקשר':'טיוטות בלבד');
+ row('דואר למנויים רגילים','הרשאה אישית בתיק המשתמש, בכפוף למינוי, דיבור ואיש קשר מאושר');
+ row('תשובות נכנסות',r.inbox?'קליטה מוגדרת, יש לבדוק תשובה אמיתית':'קליטה לא מוגדרת');
+ row('5 · עדכונים ומינוי','פנייה קולית זמינה רק לבעלי גישה לדיבור');
+ row('חשבונות מנוי ופיקוח משולבים',String(r.combinedCount||0));
+ row('6 · ספר טלפונים',r.vip?'נדרשת בדיקת חיוג':'אישור בתיק המשתמש וחיבור יעד מוגן נדרשים');
+ row('פקס',r.petitionFax?'נדרש אימות מסירה':r.faxTrial?'בדיקה בלבד':'שליחה כבויה');
+ if(r.pilotId)button('תיק חשבון הפיילוט',()=>openUser(r.pilotId),box);
+ if(r.extraId)button('תיק מנוי הבדיקה',()=>openUser(r.extraId),box);
+ function toggle(key,on,off,note,allowed){
+  const enabled=r.policy[key];
+  if(!enabled&&!allowed)return;
+  button(enabled?off:on,async()=>{
+   if(!window.confirm(enabled?off+'?':note))return;
+   await api('admin/line-access','POST',{key,enable:!enabled,confirmed:true,revision:r.policy.revision},true);
+   await showConnections();
+  },box);
+ }
+ if(r.scoped){
+  toggle('mail','אפשרי שליחת מייל בפיילוט','הפסיקי שליחת מייל בפיילוט','לאפשר למשתמש הפיילוט לשלוח מייל אמיתי לאנשי קשר מאושרים לאחר אישור כל הודעה?',r.audio&&r.pilotContact&&r.smtp);
+  toggle('members','פתיחת דיבור לכל המנויים הפעילים','החזרת הדיבור לפיילוט ולמנוי הבדיקה','לאפשר לכל המנויים הפעילים, גם למצטרפים בעתיד, להקליט ולהשתמש בבינה מלאכותית בתשלום לפי מכסה? הרשאות מייל אישיות יחזרו לפעול עם חידוש הגישה לדיבור. שליחת מסמכים תישאר חסומה.',r.regular>0&&r.audio&&r.pilotId);
+ }
+ button('רענון בדיקת המוכנות',showConnections,box);
+}
+$('admin-status').onclick=()=>run(showConnections);
+async function showConnections(){
  const r=await api('admin/status','GET',undefined,true),p=$('admin-pane');
  p.replaceChildren(node('h2','חיבורים ומוכנות'),node('p','בדיקת הגדרות בלבד — אינה בדיקת שיחה או משלוח חי. תשלום על מנוי AI אינו מגדיר אוטומטית מפתח API בשרת.'));
+ if(adminRole==='owner')lineAccess(p,r.lineAccess);
  if(adminRole==='owner')button('פקסים שהתקבלו',()=>showFaxInbox(),p);
  const rows=[['AI וניסוח',r.aiConfigured,'הגדרת מפתח API בשרת ובדיקת תשובה בעברית'],['מייל יוצא',r.emailConfigured,'שליחת הודעת בדיקה ואימות הגעתה'],['קו טלפוני',r.voiceConfigured,'הגדרת ספק וכתובת callback וביצוע שיחה אמיתית'],['פקס',r.faxConfigured,'חיבור מתאם ספק ואימות משלוח'],['תשלום',r.paymentConfigured,'חיבור ספק ואימות תהליך חיוב בהסכמה']];
  for(const [title,configured,next] of rows){const box=node('section');box.className='connection-card';box.append(node('h3',title),node('p',configured?'הגדרות קיימות · טרם אומת כאן בבדיקה חיה':'לא מוגדר'),node('p',next));p.append(box);}
@@ -346,8 +492,61 @@ $('admin-status').onclick=()=>run(async()=>{
   },p);
  }
  reveal(p);
-});
-$('admin-destinations').onclick=()=>adminForm('יעד מאומת',[['name','שם בית משפט'],['prisons','בתי סוהר מתאימים, מופרדים בפסיק'],['email','מייל'],['fax','פקס'],['verifiedSource','מקור האימות']],data=>api('admin/destinations','POST',{...data,prisons:data.prisons.split(',').map(x=>x.trim())},true));
+}
+$('admin-destinations').onclick=()=>run(()=>courtDirectory());
+async function courtDirectory(account){
+ const pane=$('admin-pane');
+ let items;
+ try{({items}=await api('admin/court-faxes','GET',undefined,true));}
+ catch(error){if(!adminSession||adminRole!=='owner')throw error;items=[];}
+ pane.replaceChildren(node('h3','בחירת מזכירות'));
+ pane.append(node('p','יש לבדוק במקור הרשמי את מספר הפקס, את סמכות בית המשפט ואת אפשרות ההגשה. מספר פקס אינו אישור לפתיחת עתירה.'));
+ const search=input('חיפוש לפי עיר, בית משפט או מספר פקס','search',pane);
+ const list=node('section');
+ function edit(item){
+  const fields=[['name','שם בית משפט'],['prisons','בתי סוהר מתאימים, מופרדים בפסיק']];
+  if(!item)fields.push(['email','מייל']);
+  fields.push(['fax','פקס'],['verifiedSource','מקור האימות']);
+  if(item)fields.push(['confirmed','בדקתי את המספר במקור הרשמי ואת התאמת בית המשפט לבתי הסוהר שציינתי','checkbox']);
+  const inputs=adminForm('אימות יעד',fields,async data=>{
+   const prisons=account?[account.prison]:data.prisons.split(',').map(x=>x.trim()).filter(Boolean);
+   if(!prisons.length)throw Error('יש לציין בית סוהר מתאים.');
+   if(item&&!data.confirmed)throw Error('יש לאשר את בדיקת המספר וההתאמה.');
+   const body=item?{source:item.source,confirmed:true,prisons}:{...data,prisons};
+   await api('admin/destinations','POST',body,true);
+   if(account)return openUser(account.id);
+   pane.replaceChildren(node('p','היעד נשמר. לא נשלח מסמך.'));
+  });
+  if(account){
+   inputs.prisons.value=account.prison;inputs.prisons.readOnly=true;
+   pane.append(node('p','השינוי יחול על כל המנויים בבית הסוהר הזה. יש לאמת סמכות והתאמה לפני השמירה.'));
+  }
+  if(item){
+   for(const [key,value] of Object.entries({name:item.name,fax:item.fax,verifiedSource:item.source})){
+    inputs[key].value=value;inputs[key].readOnly=true;
+   }
+   const link=node('a','בדיקת פרטי המזכירות באתר הרשות השופטת');
+   link.href=item.source;link.target='_blank';link.rel='noopener noreferrer';
+   pane.append(link);
+  }
+  button('חזרה לרשימה',show,pane);
+ }
+ function filter(){
+  if(!items?.length){list.replaceChildren(node('p','מאגר המזכירויות אינו זמין כרגע. אפשר להזין יעד ידנית לאחר אימות.'));return;}
+  const term=search.value.trim().replace(/[-\s]/g,'');
+  const results=items.filter(x=>x.name.replace(/[-\s]/g,'').includes(term)||x.fax.includes(term));
+  list.replaceChildren(node('p',results.length?'נמצאו '+results.length+' מזכירויות':'לא נמצאה מזכירות מתאימה.'));
+  for(const item of results)button(item.name+' · '+item.fax.slice(0,3)+'-'+item.fax.slice(3),()=>edit(item),list);
+ }
+ const initial=[...pane.children];
+ function show(){
+  pane.replaceChildren(...initial);
+  if(account)button('חזרה לתיק המשתמש',()=>openUser(account.id),pane);
+  else button('הזנת יעד ידנית',()=>edit(null),pane);
+  pane.append(list);filter();
+ }
+ search.oninput=filter;show();reveal(pane);
+}
 $('admin-contacts').onclick=()=>{if(!selectedUserId){$('status').textContent='פתחו משתמש כדי לנהל את אנשי הקשר שלו.';return;}return openContactForm(selectedUserId);};
 $('admin-announcement').onclick=()=>adminForm('הודעת חברה',[['text','הודעה','textarea']],data=>api('admin/announcements','POST',data,true));
 $('admin-tickets').onclick=()=>run(async()=>{const r=await api('admin/tickets','GET',undefined,true);$('admin-pane').replaceChildren(...(r.items.length?r.items.map(t=>node('p',t.text+' · '+t.status)):[node('p','אין פניות שמורות.')]));reveal($('admin-pane'));});

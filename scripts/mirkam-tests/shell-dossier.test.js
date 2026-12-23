@@ -31,7 +31,7 @@ for(const role of ['owner','support','billing','anonymous'])test(`contact approv
 });
 test('unknown account dossier returns 404',async t=>{const {server}=fixture(t);assert.equal((await request(server,'/api/admin/users/11111111-1111-1111-1111-111111111111','GET',master)).status,404);});
 const users=[{id:'a',name:'אלף',identity:'123456789',prisonerNumber:'101',prison:'מקום א',active:true},{id:'b',name:'בית',identity:'123456788',prisonerNumber:'202',prison:'מקום ב',active:true}];
-async function client(){const calls=[];const u=ui(async(url,o)=>{calls.push({url,o});if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});if(url==='/api/admin/logout')return json({ok:true});if(url==='/api/admin/users')return json({ok:true,items:users});if(url.endsWith('/contacts'))return json({ok:true,item:{}});if(url==='/api/admin/users/a')return json({ok:true,user:users[0],drafts:[],messages:[],conversations:[],contacts:[],tickets:[]});if(url==='/api/admin/line')return json({ok:true,branches:[]});throw Error('Unexpected '+url);});await u.submit('staff-login-form');return {u,calls};}
+async function client(){const calls=[];const u=ui(async(url,o)=>{calls.push({url,o});if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});if(url==='/api/admin/logout')return json({ok:true});if(url==='/api/admin/users')return json({ok:true,items:users});if(url.endsWith('/contacts'))return json({ok:true,item:{}});if(url==='/api/admin/users/a')return json({ok:true,user:users[0],phonebook:{revision:0,enabled:false,entries:[]},drafts:[],messages:[],conversations:[],contacts:[],tickets:[]});if(url==='/api/admin/line')return json({ok:true,branches:[]});throw Error('Unexpected '+url);});await u.submit('staff-login-form');return {u,calls};}
 const find=(u,text)=>u.all.find(n=>n.tag==='button'&&n.textContent===text);
 test('two module choices lead to their own workspace and keep drawer closed',async()=>{const {u}=await client();const choices=u.ids.get('admin-pane').children.find(n=>n.className==='module-picker');assert.equal(choices.children.length,2);await choices.children[0].onclick();assert.equal(u.ids.get('shell-title').textContent,'מערכת הקו');assert.equal(u.ids.get('suite-sidebar').hidden,true);await u.click('shell-home');const again=u.ids.get('admin-pane').children.find(n=>n.className==='module-picker');await again.children[1].onclick();assert.equal(u.ids.get('shell-title').textContent,'ניהול המערכת');assert.match(u.text('admin-pane'),/חיפוש/);});
 test('drawer has accessible open and close state',async()=>{const {u}=await client();await u.click('admin-users');u.click('menu-toggle');assert.equal(u.ids.get('suite-sidebar').hidden,false);assert.equal(u.ids.get('menu-toggle').attrs['aria-expanded'],'true');u.click('menu-close');assert.equal(u.ids.get('suite-sidebar').hidden,true);assert.equal(u.ids.get('menu-toggle').attrs['aria-expanded'],'false');});
@@ -56,3 +56,30 @@ test('admin mail review shows recipient and requires separate approval and send'
 test('blocking revokes sessions and preserves records, unblocking requires a new login',async t=>{const {server,service,store}=fixture(t);const registration=service.identity.register({name:'test',identity:'123456789',prisonerNumber:'1',prison:'test'},'owner'),u=registration.user;const token=service.identity.login(u.code,registration.pin).token;store.create('ticket',u.id,{text:'preserve'});const base='/api/admin/users/'+u.id;let r=await request(server,base+'/status','POST',master,{active:false});assert.equal(r.status,200);assert.throws(()=>service.identity.authenticate(token));assert.throws(()=>service.identity.login(u.code,registration.pin));assert.equal(store.list('ticket',u.id).length,1);r=await request(server,base+'/status','POST',master,{active:true});assert.equal(r.status,200);assert.throws(()=>service.identity.authenticate(token));assert.ok(service.identity.login(u.code,registration.pin).token);});
 for(const role of ['owner','support','billing','anonymous'])test(`account code reveal permissions ${role}`,async t=>{const {server,service}=fixture(t);const u=enrolled(service,'123456789');let token=role==='owner'?master:'';if(['support','billing'].includes(role)){const s=service.staff.create('test',role,'owner');token=service.staff.login(s.id,s.password).token;}const r=await request(server,'/api/admin/users/'+u.id+'/code','GET',token);assert.equal(r.status,role==='anonymous'?401:role==='billing'?403:200);if(r.status===200){assert.equal(r.body.code,u.code);assert.deepEqual(Object.keys(r.body).sort(),['code','ok']);}});
 test('block cancellation makes no status request and code reveal does not invent a PIN',async()=>{const {u,calls}=await client();await u.click('admin-users');await u.all.find(n=>n.className==='user-row').onclick();u.window.confirm=()=>false;await find(u,'חסימת משתמש').onclick();assert.equal(calls.some(c=>c.url.endsWith('/status')),false);await import('node:vm').then(vm=>vm.default.runInContext("showCredentials('test',{code:'000123'})",u.context));await find(u,'הצגת פרטי הכניסה').onclick();assert.match(u.text('admin-pane'),/000123/);assert.ok(!u.text('admin-pane').includes('undefined'));});
+
+test('owner alone manages VIP per user, confirms destinations and can revoke',async t=>{
+ const {server,service}=fixture(t),a=enrolled(service,'123456789'),b=enrolled(service,'123456788');
+ const url='/api/admin/users/'+a.id,post=(body,token=master)=>request(server,url+'/phonebook','POST',token,body);
+ const grant={action:'grant',confirm:true,revision:0};
+ for(const role of ['support','billing']){
+   const staff=service.staff.create('staff',role,'owner'),token=service.staff.login(staff.id,staff.password).token;
+   assert.equal((await post(grant,token)).status,403);
+   assert.equal((await request(server,url,'GET',token)).body.phonebook,undefined);
+ }
+ assert.notEqual((await post({...grant,confirm:false})).status,200);
+ assert.equal((await post(grant)).status,200);
+ const assign={action:'assign',confirm:true,digit:'1',name:'מאיה',phone:'050-000-0000',revision:1};
+ for(const extra of [{digit:'7'},{digit:'8'},{phone:'0772618617'},{phone:'025364266'},{phone:'*123'},{name:'א&go_to_folder=1'},{confirm:false}]){
+   assert.notEqual((await post({...assign,...extra})).status,200);
+ }
+ assert.equal((await post(assign)).status,200);
+ assert.equal((await post(assign)).status,409);
+ assert.equal((await request(server,url,'GET',master)).body.phonebook.entries[0].phone,'0500000000');
+ assert.equal((await request(server,'/api/admin/users/'+b.id,'GET',master)).body.phonebook.enabled,false);
+ assert.equal((await post({action:'revoke',revision:2})).body.phonebook.entries.length,0);
+});
+test('owner can reach phonebook from selected dossier',async()=>{
+ const {u}=await client();await u.click('admin-users');await u.all.find(n=>n.className==='user-row').onclick();
+ await find(u,'ספר טלפונים').onclick();
+ assert.match(u.text('admin-pane'),/אישור VIP/);
+});

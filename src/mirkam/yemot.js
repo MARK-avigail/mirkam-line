@@ -14,13 +14,13 @@ function reply(res, status, message = '') {
   res.end(message);
 }
 
-async function form(req) {
+async function form(req,limit=maxBody) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > maxBody) {
+    if (size > limit) {
       req.resume();
       return null;
     }
@@ -29,11 +29,18 @@ async function form(req) {
   return new URLSearchParams(decoder.decode(Buffer.concat(chunks)));
 }
 
-export async function yemotIncoming(req, res, pilot) {
+export async function yemotIncoming(req, res, pilot, line=false) {
   if (req.method !== 'POST') return reply(res, 405);
 
-  const secret = (pilot ? process.env.YEMOT_PILOT_TOKEN : process.env.YEMOT_BRIDGE_TOKEN) || '';
-  if (pilot && (!process.env.YEMOT_PILOT_USER_ID || secret === process.env.YEMOT_BRIDGE_TOKEN ||
+  const member=line && process.env.YEMOT_MEMBER_MENU_ENABLED==='yes';
+  const secret = (member ? process.env.YEMOT_MEMBER_MENU_TOKEN : line ? process.env.YEMOT_LINE_TOKEN : pilot ? process.env.YEMOT_PILOT_TOKEN : process.env.YEMOT_BRIDGE_TOKEN) || '';
+  if (line && (!pilot ||
+      (member ? (process.env.YEMOT_LINE_TEST_ENABLED==='yes' || process.env.YEMOT_LINE_TEST_USER_ID ||
+        secret===process.env.YEMOT_LINE_TOKEN || secret===process.env.YEMOT_LINE_AUDIO_TOKEN)
+        : (!process.env.YEMOT_LINE_TEST_USER_ID || process.env.YEMOT_LINE_TEST_ENABLED!=='yes')) || process.env.MIRKAM_ENTRY_PROMPT?.trim() ||
+      [process.env.YEMOT_PILOT_TOKEN,process.env.YEMOT_BRIDGE_TOKEN,process.env.YEMOT_API_TOKEN,
+       process.env.VOICE_ELEMENTS_BRIDGE_TOKEN,process.env.MIRKAM_ADMIN_TOKEN].includes(secret))) return reply(res,503);
+  if (!line && pilot && (!process.env.YEMOT_PILOT_USER_ID || secret === process.env.YEMOT_BRIDGE_TOKEN ||
       secret === process.env.VOICE_ELEMENTS_BRIDGE_TOKEN)) return reply(res, 503);
   if (!tokenPattern.test(secret)) return reply(res, 503);
   const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
@@ -41,7 +48,8 @@ export async function yemotIncoming(req, res, pilot) {
 
   let params;
   try {
-    params = await form(req);
+    // The carrier resends earlier fields including URL-encoded Hebrew transcripts.
+    params = await form(req,member ? 128*1024 : maxBody);
   } catch {
     return reply(res, 400);
   }
@@ -62,7 +70,7 @@ export async function yemotIncoming(req, res, pilot) {
     return reply(res, 400);
   }
   if (pilot) {
-    try { return reply(res, 200, await pilot.handle(calls[0], params)); }
+    try { return reply(res, 200, await pilot.handle(calls[0], params, member)); }
     catch { return reply(res, 503); }
   }
   if (hangup[0] === 'yes') return reply(res, 200);

@@ -49,13 +49,38 @@ export class Mirkam {
     return this.store.atomic(()=>{const saved=this.store.put('draft',d,revision);this.store.create('version',user,{draftId:id,answers,court:d.court,attachments:d.attachments});return saved;});
   }
   skip(id,user,revision){let d=this.draft(id,user);if(d.stage!=='dialogue')throw Error('אין שאלה לדילוג.');const topic=TOPICS.find(t=>t.key===nextTopic(d));if(!topic||topic.required)throw Error('אי אפשר לדלג על פרט חובה.');d={...this.invalidate(d),answers:{...d.answers,[topic.key]:''},editing:null};if(!nextTopic(d))d.stage='review';return this.store.put('draft',d,revision);}
-  edit(id,user,key,revision){let d=this.draft(id,user);if(!['review','dialogue','answer-review'].includes(d.stage)||!TOPICS.some(t=>t.key===key))throw Error('אי אפשר לערוך את הפרט הזה.');return this.store.put('draft',{...this.invalidate(d),editing:key,pending:null,stage:'dialogue'},revision);}
+  cancelEdit(id,user,revision){
+    const d=this.draft(id,user);
+    if(!d.editing||!['dialogue','answer-review'].includes(d.stage))throw Error('אין תיקון פתוח.');
+    const original={...this.invalidate(d),editing:null,pending:null,helper:null};
+    original.stage=nextTopic(original)?'dialogue':'review';
+    return this.store.put('draft',original,revision);
+  }
+  edit(id,user,key,revision){let d=this.draft(id,user);if(!['review','dialogue','answer-review'].includes(d.stage)||!TOPICS.some(t=>t.key===key))throw Error('אי אפשר לערוך את הפרט הזה.');return this.store.put('draft',{...this.invalidate(d),editing:key,helper:null,pending:null,stage:'dialogue'},revision);}
   restore(id,user,revision){const d=this.draft(id,user);if(d.stage!=='answer-review'||!d.pending?.aiProposal)throw Error('אין הצעת ניסוח לשחזור.');return this.store.put('draft',{...d,pending:{...d.pending,text:d.pending.original,aiProposal:false}},revision);}
-  reserveAI(user){this.requireService(user);const date=new Date().toISOString().slice(0,10),id=hash([user,date]),limit=Number(process.env.MIRKAM_AI_REQUESTS_PER_DAY)||40;return this.store.atomic(()=>{const usage=this.store.get('usage',id);if((usage?.requests||0)>=limit)throw Error('מכסת בקשות העוזר להיום הסתיימה. אפשר לשמור ולהמשיך בלי העוזר.');if(usage)return this.store.put('usage',{...usage,requests:usage.requests+1});return this.store.create('usage',user,{id,date,requests:1});});}
+  dailyLimit(){return Number(process.env.MIRKAM_AI_REQUESTS_PER_DAY)||40;}
+  remainingAI(user){
+    const date=new Date().toISOString().slice(0,10),limit=this.dailyLimit();
+    const used=this.store.get('usage',hash([user,date]))?.requests||0;
+    return {limit,remaining:Math.max(0,limit-used)};
+  }
+  reserveAI(user){this.requireService(user);const date=new Date().toISOString().slice(0,10),id=hash([user,date]),limit=this.dailyLimit();return this.store.atomic(()=>{const usage=this.store.get('usage',id);if((usage?.requests||0)>=limit)throw Error('מכסת בקשות העוזר להיום הסתיימה. אפשר לשמור ולהמשיך בלי העוזר.');if(usage)return this.store.put('usage',{...usage,requests:usage.requests+1});return this.store.create('usage',user,{id,date,requests:1});});}
+  async withAIUsage(user,operation){
+    const reservation=this.reserveAI(user);
+    try{return await operation();}
+    catch(error){
+      // Only refund a confirmed authentication rejection, never an ambiguous timeout.
+      if(error?.providerStatus===401)this.store.atomic(()=>{
+        const usage=this.store.owned('usage',reservation.id,user);
+        if(usage.requests>0)this.store.put('usage',{...usage,requests:usage.requests-1});
+      });
+      throw error;
+    }
+  }
   async coach(id,user,text='',validate=()=>{}){
     const d=this.draft(id,user);if(!d.aiEnabled)throw Error('עזרת AI כבויה למסמך זה.');if(!['dialogue','answer-review'].includes(d.stage))throw Error('עזרה אינה זמינה בשלב זה.');if(!this.providers.coach)throw Error('שירות העוזר טרם הוגדר.');
-    if(text)text=validText(text);const topic=TOPICS.find(t=>t.key===(d.pending?.key||nextTopic(d)));this.reserveAI(user);
-    const result=await this.providers.coach({topic,answers:d.answers,currentAnswer:text||d.pending?.text||'',history:d.dialogue||[]});
+    if(text)text=validText(text);const topic=TOPICS.find(t=>t.key===(d.pending?.key||nextTopic(d)));
+    const result=await this.withAIUsage(user,()=>this.providers.coach({topic,answers:d.answers,currentAnswer:text||d.pending?.text||'',history:d.dialogue||[]}));
     this.requireService(user);validate();
     if(typeof result.text!=='string'||!result.text.trim()||result.text.length>1000)throw Error('תשובת העוזר אינה תקינה.');
     if(topic.key!=='case_number'&&/מספר\s+ה?תיק/.test(result.text))result.text='נתמקד במה שתיארת ובשאלה הנוכחית. אפשר להסביר במילים שלך.';
@@ -91,7 +116,7 @@ export class Mirkam {
   contacts(user){return this.store.list('contact',user).filter(c=>c.approved&&c.active);}
   async refreshFax(id,user,validate=()=>{}){
     const delivery=this.store.owned('delivery',id,user);
-    if(delivery.channel!=='fax'||delivery.receipt?.provider!=='interfax'||!delivery.receipt.providerId||!this.providers.faxStatus)throw Error('אין אסמכתת פקס לבדיקת מצב.');
+    if(delivery.channel!=='fax'||!delivery.receipt?.providerId||!this.providers.faxProviderId||delivery.receipt.provider!==this.providers.faxProviderId||typeof this.providers.faxStatus!=='function')throw Error('אין אסמכתת פקס לבדיקת מצב.');
     if(['fax_delivered','fax_failed'].includes(delivery.status))return delivery;
     if(delivery.checkedAt&&Date.now()-delivery.checkedAt<10000)return delivery;
     const receipt=await this.providers.faxStatus(delivery.receipt.providerId);
@@ -107,7 +132,7 @@ export class Mirkam {
   async sendMessage(id,user,revision){this.requireService(user);let m=this.store.owned('message',id,user),c=this.store.owned('contact',m.contactId,user);if(m.status!=='approved'||!c.active||!c.approved||m.approval!==hash([m.text,c.email,c.revision]))throw Error('נדרש אישור הודעה מחדש.');if(!this.providers.familyMail||(this.providers.supports&&!this.providers.supports('email')))throw Error('שירות המייל לא הוגדר.');m=this.store.put('message',{...m,status:'sending'},revision);try{const receipt=await this.providers.familyMail({idempotencyKey:m.id,to:c.email,text:m.text,replyToken:m.id});if(receipt?.status!=='accepted_by_mail_server')throw Error();return this.store.put('message',{...m,status:'accepted_by_mail_server',receipt});}catch{this.store.put('message',{...m,status:'delivery_unknown'});throw Error('מצב המייל אינו ודאי. יש לבדוק לפני ניסיון נוסף.');}}
   receiveReply(messageId,sender,text,providerEvent,actor){const m=this.store.get('message',messageId);if(!m||m.direction!=='outgoing')throw Error('שרשור לא נמצא.');const c=this.store.owned('contact',m.contactId,m.owner);if(!c.active||!c.approved||sender.toLowerCase()!==c.email)throw Error('השולח אינו מורשה בשרשור זה.');const id=hash(['incoming',validText(providerEvent,200)]);const existing=this.store.get('message',id);if(existing){if(existing.owner!==m.owner||existing.parentId!==m.id)throw Error('אירוע הספק כבר שויך לשרשור אחר.');return existing;}return this.store.atomic(()=>{const r=this.store.create('message',m.owner,{id,direction:'incoming',contactId:c.id,parentId:m.id,text:validText(text),status:'received',verifiedBy:actor});this.store.audit(actor,'message.received',r.id);return r;});}
   newConversation(user,name){this.requireService(user);return this.store.create('conversation',user,{name:validText(name,120),messages:[]});}
-  async chat(id,user,text,revision,validate=()=>{},options={}){const c=this.store.owned('conversation',id,user);if(revision!==c.revision)throw Error('השיחה השתנתה. טענו אותה מחדש.');if(!this.providers.chat)throw Error('שירות העוזר לא הוגדר.');text=validText(text,3000);this.reserveAI(user);const reply=validText(await this.providers.chat([...c.messages.slice(-18),{role:'user',text}],options),5000);this.requireService(user);validate();return this.store.put('conversation',{...c,messages:[...c.messages,{role:'user',text},{role:'assistant',text:reply}]},revision);}
+  async chat(id,user,text,revision,validate=()=>{},options={}){const c=this.store.owned('conversation',id,user);if(revision!==c.revision)throw Error('השיחה השתנתה. טענו אותה מחדש.');if(!this.providers.chat)throw Error('שירות העוזר לא הוגדר.');text=validText(text,3000);const reply=validText(await this.withAIUsage(user,()=>this.providers.chat([...c.messages.slice(-18),{role:'user',text}],options)),5000);this.requireService(user);validate();return this.store.put('conversation',{...c,messages:[...c.messages,{role:'user',text},{role:'assistant',text:reply}]},revision);}
   announce(text,actor){const a=this.store.create('announcement','all',{text:validText(text),active:true});this.store.audit(actor,'announcement.created',a.id);return a;}
   ticket(user,text){this.identity.user(user);return this.store.create('ticket',user,{text:validText(text),status:'open'});}
   membership(user,{includeInactive=false}={}){const u=includeInactive?this.store.get('user',user):this.profile(user);if(!u)throw Error('החשבון לא נמצא.');return {status:u.membership==='free'?'free':u.paidUntil>Date.now()?'paid':u.trialUntil>Date.now()?'trial':'expired',trialUntil:u.trialUntil,paidUntil:u.paidUntil||null,renewalConsent:u.renewalConsent,priceAgorot:u.priceAgorot,usage:this.store.list('usage',user)};}

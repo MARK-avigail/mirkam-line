@@ -1,5 +1,5 @@
 """Read-only checks. Never print Docker metadata, file contents or credentials."""
-import json
+import json,os,re,stat
 from pathlib import Path
 import subprocess
 import sys
@@ -59,6 +59,18 @@ def inspect_layout(items, changes, runtime, defaults, extra=None):
     require(not (BRIDGE in by_name and by_name[BRIDGE]["State"]["Running"]), "ACTIVE_BRIDGE_USE_PAIRED_RELEASE")
     return app["Id"],fax["Id"]
 
+def include_member_env(runtime,env,folder):
+    if not any(line.startswith('YEMOT_MEMBER_MENU_') for line in env):
+        return runtime
+    file=folder/'member.env'
+    meta=file.lstat()
+    require(stat.S_ISREG(meta.st_mode) and meta.st_uid==os.geteuid() and
+            not meta.st_mode&0o077,'MEMBER_FILE_REVIEW')
+    raw=file.read_bytes()
+    require(re.fullmatch(rb'YEMOT_MEMBER_MENU_ENABLED=yes\nYEMOT_MEMBER_MENU_TOKEN=[a-f0-9]{64}\n',raw),
+            'MEMBER_CONFIG_REVIEW')
+    return runtime+'\n'+raw.decode('ascii')
+
 def main():
     ids=docker("ps","-aq","--no-trunc").split()
     require(ids,"EMPTY_LAYOUT")
@@ -68,6 +80,7 @@ def main():
     app=next(i for i in items if i["Name"]=="/"+APP)
     defaults=json.loads(docker("image","inspect",app["Image"]))[0]["Config"]["Env"]
     extra=PRIVATE/"yemot.env"
+    runtime=include_member_env(runtime,app["Config"]["Env"],PRIVATE)
     return inspect_layout(items,docker("diff",APP),runtime,defaults,extra.read_text() if extra.exists() else None)
 
 if __name__=="__main__":

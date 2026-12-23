@@ -2,26 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {Readable} from 'node:stream';
 import {Store} from '../../src/mirkam/store.js';import {Mirkam} from '../../src/mirkam/service.js';
-import {inboundFaxProvider,createFaxInbox} from '../../src/mirkam/fax-inbox.js';
+import {createFaxInbox} from '../../src/mirkam/fax-inbox.js';
 import {createMirkamServer} from '../../src/mirkam/http.js';
-const env={MIRKAM_FAX_PROVIDER:'interfax',INTERFAX_USERNAME:'test',INTERFAX_PASSWORD:'PRIVATE'};
 const pdf=Buffer.from('%PDF-1.4 test original');
 const row=id=>({providerId:String(id),pages:1,receivedAt:'test',sender:'test'});
 function fixture(t,provider){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fax-in-')),store=new Store(dir),service=new Mirkam(store);const inbox=createFaxInbox(service,{provider:provider||{configured:()=>true,account:()=> 'account',list:async()=>[row(42)],image:async()=>({content:pdf,mime:'application/pdf'})}});t.after(()=>{inbox.close();store.close();fs.rmSync(dir,{recursive:true,force:true});});return {store,service,inbox,dir};}
-test('provider uses bounded read-only account list and preserves large IDs',async()=>{
- const p=inboundFaxProvider({env,request:async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'error');assert.equal(url.origin,'https://rest.interfax.net');assert.equal(url.searchParams.get('allUsers'),'false');assert.equal(url.searchParams.get('unreadOnly'),'false');assert.equal(url.searchParams.get('limit'),'10');return new Response('[{"messageId":9223372036854775807,"pages":1}]');}});
- assert.equal((await p.list())[0].providerId,'9223372036854775807');
-});
-for(const data of [{},[{messageId:'x',pages:1}],[{messageId:1,pages:-1}],[{messageId:1,pages:1},{messageId:2,pages:1}]])test('malformed list or unordered page rejected '+JSON.stringify(data),async()=>{
- const p=inboundFaxProvider({env,request:async()=>Response.json(data)});await assert.rejects(p.list());
-});
-test('image accepts original PDF and TIFF, refuses HTML and provider redirects',async()=>{
- for(const [raw,mime]of [[pdf,'application/pdf'],[Buffer.from('49492a0008000000','hex'),'image/tiff']]){const p=inboundFaxProvider({env,request:async()=>new Response(raw)});const image=await p.image('42');assert.equal(image.mime,mime);assert.deepEqual(image.content,raw);}
- for(const response of [new Response('<html>sign in</html>'),new Response(null,{status:302,headers:{location:'https://other.test'}})]){const p=inboundFaxProvider({env,request:async()=>response});await assert.rejects(p.image('42'));}
-});
-test('oversized list and image rejected without leaking provider details',async()=>{
- for(const [method,size]of [['list',65537],['image',20*1024*1024+1]]){const p=inboundFaxProvider({env,request:async()=>new Response(Buffer.alloc(size))});await assert.rejects(p[method]('42'),e=>!e.message.includes('PRIVATE'));}
-});
 test('import stores original encrypted file, does not guess owner and deduplicates across restarts',async t=>{
  const {store,service,inbox,dir}=fixture(t);await inbox.sync();await inbox.sync();const items=inbox.status().items;assert.equal(items.length,1);assert.equal(items[0].userId,null);assert.equal(items[0].status,'unassigned');assert.equal(items[0].data,undefined);assert.deepEqual(inbox.file(items[0].id).content,pdf);
  const copy=createFaxInbox(service,{provider:{configured:()=>true,account:()=> 'account',list:async()=>[row(42)],image:async()=>{throw Error('already imported');}}});t.after(()=>copy.close());await copy.sync();assert.equal(copy.status().items.length,1);
@@ -61,4 +46,14 @@ test('owner assigns imported original and only the selected dossier receives its
 test('closing during download prevents writes after shutdown',async t=>{
  let release;const {inbox,store}=fixture(t,{configured:()=>true,account:()=> 'account',list:async()=>[row(42)],image:()=>new Promise(r=>release=r)});
  const work=inbox.sync();await new Promise(r=>setImmediate(r));inbox.close();release({content:pdf,mime:'application/pdf'});await assert.rejects(work);assert.equal(store.list('fax-file').length,0);
+});
+test('archive remains readable without a configured inbox even with polling requested',async t=>{
+ const {service,inbox}=fixture(t);
+ await inbox.sync();
+ const archive=createFaxInbox(service,{env:{MIRKAM_FAX_INBOUND_ENABLED:'true'}});
+ t.after(()=>archive.close());
+ archive.start();
+ assert.equal(archive.status().configured,false);
+ await assert.rejects(archive.sync());
+ assert.deepEqual(archive.file(archive.status().items[0].id).content,pdf);
 });
