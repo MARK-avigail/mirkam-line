@@ -442,6 +442,10 @@ function lineAccess(p,r){
  box.append(node('h3','מוכנות הקו · גרסה מרוכזת'));
  const row=(name,value)=>{const item=node('p');item.append(node('strong',name+' — '),node('span',value));box.append(item);};
  row('כניסה',r.member?'תפריט מנויים מוגדר':'יש לבדוק את הגדרת תפריט המנויים');
+ if(r.capacity){
+  row('שיחות בקו בתהליך הנוכחי',r.capacity.active+' מתוך '+r.capacity.limit);
+  row('בקשות שנדחו בגלל עומס מאז הפעלת התהליך',String(r.capacity.rejected));
+ }
  row('מנויים רגילים פעילים',String(r.regular));
  row('דיבור',!r.audio?'החיבור הקולי חסר':r.regularAudio?'פתוח למנויים פעילים':r.extraId?'חשבון הפיילוט ומנוי בדיקה נוסף':'מוגבל לפיילוט');
  row('1 · עתירות',!r.pilotId?'אין חשבון פיילוט פעיל':r.pilotCourt?'בית משפט משויך לפיילוט':'נדרש שיוך בית משפט לפיילוט');

@@ -1254,3 +1254,58 @@ test('dual account keeps personal speech after trial, separates VIP 6 and oversi
  f.store.put('user',{...f.store.get('user',id),combinedLine:false});
  assert.equal(await call(),end);
 });
+
+test('member capacity admits four callers, keeps active sessions and releases a slot on hangup',async t=>{
+  const f=setup(t);
+  enableMemberMenu();
+  const line=createYemotLine(f.service);
+  const send=(id,data={})=>line.handle(id,new URLSearchParams(data),true);
+  const ids=['one','two','three','four'];
+  const prompts=await Promise.all(ids.map(id=>send(id)));
+  assert.equal(new Set(prompts.map(field)).size,4);
+  assert.equal(await send('five',{YEMOT_MAX_ACTIVE_CALLS:'8'}),end);
+  assert.match(await send(ids[1],{[field(prompts[1])]:f.user.code}),/הקוד האישי/);
+  assert.deepEqual(line.overview().capacity,{active:4,limit:4,rejected:1});
+  await send(ids[0],{hangup:'yes'});
+  await send(ids[0],{hangup:'yes'});
+  assert.equal(line.overview().capacity.active,3);
+  field(await send('six'));
+  assert.equal(line.overview().capacity.active,4);
+});
+
+test('member capacity is bounded, respects operator setting, expires abandoned sessions and preserves test cap',async t=>{
+  const f=setup(t);
+  enableMemberMenu();
+  for(const invalid of ['0','9','-1','NaN','2.5','']){
+    process.env.YEMOT_MAX_ACTIVE_CALLS=invalid;
+    assert.equal(createYemotLine(f.service).overview().capacity.limit,2);
+  }
+  process.env.YEMOT_MAX_ACTIVE_CALLS='8';
+  let clock=Date.now();
+  const line=createYemotLine(f.service,{now:()=>clock});
+  const send=id=>line.handle(id,new URLSearchParams(),true);
+  for(let i=0;i<8;i++)field(await send('caller'+i));
+  assert.equal(await send('overflow'),end);
+  clock+=16*60_000;
+  field(await send('later'));
+  assert.deepEqual(line.overview().capacity,{active:1,limit:8,rejected:1});
+  delete process.env.YEMOT_MEMBER_MENU_ENABLED;
+  assert.equal(createYemotLine(f.service).overview().capacity.limit,2);
+});
+
+test('four independent subscribers authenticate simultaneously and continue after one disconnects',async t=>{
+  const f=setup(t);
+  enableMemberMenu();
+  const subscribers=[f,...['987654321','123456782','000000018'].map((identity,i)=>({...f,
+    ...f.service.identity.register({name:'בדיקה '+i,identity,prison:'בדיקה',prisonerNumber:String(700+i),freeMembership:true},'owner')
+  }))];
+  const calls=await Promise.all(subscribers.map((user,i)=>login(user,'subscription'+i)));
+  assert.equal(new Set(calls.map(c=>field(c.menu))).size,4);
+  assert.equal(await f.post('busy'),end);
+  await f.post('subscription1',{hangup:'yes'});
+  field(await f.post('next'));
+  for(const i of [0,2,3]){
+    await calls[i].press('5');
+    assert.match(await calls[i].press('2'),i===0?/תקופת ניסיון/:/ללא חיוב/);
+  }
+});

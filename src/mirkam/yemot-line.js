@@ -55,6 +55,10 @@ async function download(path,token){
 
 export function createYemotLine(service,{now=Date.now,getAudio=download,workflows=process.env.YEMOT_MEMBER_WORKFLOWS==='yes'&&!!process.env.OPENAI_API_KEY,delivery=process.env.YEMOT_MEMBER_DELIVERY==='yes'}={}){
   // Deployment must opt in separately to capture and delivery. Never accept flags from a caller.
+  // Admission is per process and includes callers still entering their PIN.
+  const configured=process.env.YEMOT_MAX_ACTIVE_CALLS;
+  const memberLimit=configured===undefined?4:/^[1-8]$/.test(configured)?Number(configured):2;
+  let capacityRejects=0;
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
   const subscribed=u=>u.membership==='free'||u.paidUntil>Date.now()||u.trialUntil>Date.now();
@@ -81,7 +85,9 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     const prisons=new Set(service.destinations().flatMap(t=>t.prisons||[]));
     const grant=store.get('voice-test','single');
     const extra=regular.find(u=>grant?.userId===u.id&&grant.pilot===pilot&&grant.until>now());
-    return {policy,scoped,member,audio,regular:regular.length,regularAudio:audio&&(pilot===undefined||policy.members),
+    return {policy,scoped,member,audio,
+      capacity:{active:active.size,limit:member?memberLimit:2,rejected:capacityRejects},
+      regular:regular.length,regularAudio:audio&&(pilot===undefined||policy.members),
       missingCourt:regular.filter(u=>!prisons.has(u.prison)).length,
       pilotId:primary?.id,extraId:extra?.id,pilotCourt:!!primary&&prisons.has(primary.prison),
       pilotContact:!!primary&&service.contacts(primary.id).length>0,
@@ -515,7 +521,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     if(s&&s.member!==member){close(s);return stop;}
     if(form.get('hangup')==='yes'){if(s)close(s);return '';}
     if(!s){
-      if(call(sid)||active.size>=2||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
+      if(call(sid)||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
+      if(active.size>=(member?memberLimit:2)){
+        capacityRejects++;
+        return stop;
+      }
       s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000,limit:now()+55*60_000};
       active.set(sid,s);
     }
