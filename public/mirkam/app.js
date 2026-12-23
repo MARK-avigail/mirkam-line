@@ -276,11 +276,20 @@ async function openUser(id,tab='profile'){
      node('p','בתי משפט לבית הסוהר — '+(r.courtNames.join(', ')||'טרם שויך יעד')));
     button('בחירת בית משפט לבית הסוהר',()=>courtDirectory(r.user),content);
    }
+   if(adminRole==='owner'&&r.memberMail){
+    const {enabled,reason,revision}=r.memberMail;
+    content.append(node('p','מייל משפחתי בשלוחה 4 — '+(enabled?'אושר':'טיוטות בלבד')+(reason?' · '+reason:'')));
+    if(enabled||!reason)button(enabled?'ביטול הרשאת מייל משפחתי':'אישור מייל משפחתי',async()=>{
+     if(!window.confirm(enabled?'לבטל את הרשאת המייל של '+r.user.name+'?':'לאפשר ל'+r.user.name+' לשלוח מייל למשפחה בשלוחה 4? כל הודעה תוקרא ותישלח רק אחרי אישור ולאיש קשר מאושר. ההרשאה נשמרת גם בחידוש המינוי ודורשת גישה לדיבור.'))return;
+     await api('admin/line-access','POST',{key:'memberMail',userId:id,enable:!enabled,confirmed:true,revision},true);
+     await openUser(id);
+    },content);
+   }
    if(adminRole==='owner'&&r.voiceTest){
     const {until,revision,eligible}=r.voiceTest;
     if(until)content.append(node('p','בדיקת הדיבור אושרה עד '+new Date(until).toLocaleString('he-IL',{timeZone:'Asia/Jerusalem'})+' שעון ישראל.'));
     if(eligible||until)button(until?'ביטול בדיקת דיבור':'אישור בדיקת דיבור ל־24 שעות',async()=>{
-     if(!window.confirm(until?'לבטל את בדיקת הדיבור של '+r.user.name+'?':'לאפשר ל'+r.user.name+' להקליט ולדבר עם ליין ל־24 שעות? השימוש עשוי לעלות כסף. אין הרשאה לשליחת מייל או עתירה.'))return;
+     if(!window.confirm(until?'לבטל את בדיקת הדיבור של '+r.user.name+'?':'לאפשר ל'+r.user.name+' להקליט ולדבר עם ליין ל־24 שעות? השימוש עשוי לעלות כסף. מייל משפחתי דורש הרשאה נפרדת. אין הרשאה לשליחת עתירה.'))return;
      await api('admin/users/'+id+'/voice-test','POST',{enable:!until,confirmed:true,revision},true);
      await openUser(id);
     },content);
@@ -389,7 +398,8 @@ function lineAccess(p,r){
  row('מנויים רגילים ללא שיוך',String(r.missingCourt));
  row('2 · מסמכים',r.petitionEmail||r.petitionFax?'ערוץ משלוח מוגדר':'הכנה ושמירה בלבד');
  row('3 · ליין',r.audio?'נדרשת שיחת בדיקה והמשך שיחה שמורה':'הקלטה אינה מוגדרת');
- row('4 · דואר משפחתי',!r.smtp?'הגדרות המייל חסרות':!r.pilotContact?'חסר איש קשר לפיילוט':r.pilotMail?'שליחה לפיילוט באישור המתקשר':'טיוטות בלבד');
+ row('4 · דואר משפחתי בפיילוט',!r.smtp?'הגדרות המייל חסרות':!r.pilotContact?'חסר איש קשר לפיילוט':r.pilotMail?'שליחה לפיילוט באישור המתקשר':'טיוטות בלבד');
+ row('דואר למנויים רגילים','הרשאה אישית בתיק המשתמש, בכפוף למינוי, דיבור ואיש קשר מאושר');
  row('תשובות נכנסות',r.inbox?'קליטה מוגדרת, יש לבדוק תשובה אמיתית':'קליטה לא מוגדרת');
  row('5 · עדכונים ומינוי','פנייה קולית זמינה רק לבעלי גישה לדיבור');
  row('6 · ספר טלפונים',r.vip?'נדרשת בדיקת הרשאות':'לא פעיל בגרסה זו');
@@ -407,7 +417,7 @@ function lineAccess(p,r){
  }
  if(r.scoped){
   toggle('mail','אפשרי שליחת מייל בפיילוט','הפסיקי שליחת מייל בפיילוט','לאפשר למשתמש הפיילוט לשלוח מייל אמיתי לאנשי קשר מאושרים לאחר אישור כל הודעה?',r.audio&&r.pilotContact&&r.smtp);
-  toggle('members','פתיחת דיבור לכל המנויים הפעילים','החזרת הדיבור לפיילוט ולמנוי הבדיקה','לאפשר לכל המנויים הפעילים, גם למצטרפים בעתיד, להקליט ולהשתמש בבינה מלאכותית בתשלום לפי מכסה? שליחת מסמכים ומיילים למנויים רגילים תישאר חסומה.',r.regular>0&&r.audio&&r.pilotId);
+  toggle('members','פתיחת דיבור לכל המנויים הפעילים','החזרת הדיבור לפיילוט ולמנוי הבדיקה','לאפשר לכל המנויים הפעילים, גם למצטרפים בעתיד, להקליט ולהשתמש בבינה מלאכותית בתשלום לפי מכסה? הרשאות מייל אישיות יחזרו לפעול עם חידוש הגישה לדיבור. שליחת מסמכים תישאר חסומה.',r.regular>0&&r.audio&&r.pilotId);
  }
  button('רענון בדיקת המוכנות',showConnections,box);
 }

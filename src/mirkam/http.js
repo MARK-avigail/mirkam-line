@@ -205,6 +205,8 @@ export function createMirkamServer(service){
             const grant=service.store.get('voice-test','single'),pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
             const assigned=grant?.userId===account.id&&grant.until>Date.now();
             const eligible=/^\d{6}$/.test(pilot||'')&&account.code!==pilot&&account.active&&!account.oversight&&service.membership(account.id).status!=='expired';
+            const mail=line.memberMail(account);
+            if(mail)result.memberMail=mail;
             result.courtNames=service.destinations().filter(d=>d.prisons?.includes(account.prison)).map(d=>d.name);
             result.subscription=service.membership(account.id,{includeInactive:true}).status;
             if(eligible||assigned)result.voiceTest={eligible,until:assigned?grant.until:0,revision:assigned?grant.revision:0};

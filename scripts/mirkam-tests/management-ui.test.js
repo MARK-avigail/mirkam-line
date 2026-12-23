@@ -49,3 +49,21 @@ test('owner can inspect recent disconnects from management without opening a ter
  const button=u.ids.get('admin-pane').children.find(n=>n.textContent==='בדיקת ניתוקים אחרונים');assert.ok(button);await button.onclick();
  const content=text(u.ids.get('admin-pane'));assert.match(content,/5 דקות ו־3 שניות/);assert.match(content,/השמעה/);assert.match(content,/300 שניות/);
 });
+
+test('owner can enable and revoke family email for one dossier only',async()=>{
+ const user={id:'abc',name:'משתמש',prison:'בדיקה',active:true};
+ let enabled=false,revision=0;
+ const u=ui(async(url,options)=>{
+  if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
+  if(url==='/api/admin/users')return json({ok:true,items:[user]});
+  if(url==='/api/admin/users/abc')return json({ok:true,user,memberMail:{enabled,reason:'',revision}});
+  assert.equal(url,'/api/admin/line-access');
+  assert.deepEqual(JSON.parse(options.body),{key:'memberMail',userId:user.id,enable:!enabled,confirmed:true,revision});
+  enabled=!enabled;revision++;return json({ok:true});
+ });
+ await u.submit('staff-login-form');await u.click('admin-users');
+ await u.all.find(x=>x.className==='user-row').onclick();
+ await u.all.find(x=>x.textContent==='אישור מייל משפחתי').onclick();
+ assert.ok(enabled);await u.all.find(x=>x.textContent==='ביטול הרשאת מייל משפחתי').onclick();
+ assert.equal(enabled,false);assert.equal(revision,2);
+});

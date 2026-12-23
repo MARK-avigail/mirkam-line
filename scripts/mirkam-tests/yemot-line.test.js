@@ -1171,3 +1171,33 @@ test('consolidated owner settings separate regular speech from pilot mail and ne
  change('mail',false,3);assert.equal(line.overview().pilotMail,false);
  assert.equal(f.store.list('delivery').length,0);
 });
+
+for(const revoke of [false,true])test('regular family mail requires personal permission and caller confirmation, revoke='+revoke,async t=>{
+ const f=setup(t),sent=[];
+ process.env.YEMOT_AUDIO_PILOT_CODE=f.user.code;
+ const reg=f.service.identity.register({name:'רגיל',identity:'987654321',prison:'דוגמה',prisonerNumber:'456'},'owner');
+ const uid=reg.user.id;
+ f.service.providers.supports=ch=>ch==='email';
+ f.service.providers.familyMail=async m=>{sent.push(m);return {status:'accepted_by_mail_server'};};
+ f.store.create('voice-test','staff',{id:'single',userId:uid,pilot:f.user.code,until:Date.now()+60000});
+ const {press,settle,call}=await memberFlow(t,{...f,...reg});
+ const line=createYemotLine(f.service,{workflows:true});
+ const set=(enable,revision)=>line.configure({key:'memberMail',userId:uid,enable,revision,confirmed:true},'owner');
+ assert.throws(()=>set(true,0));
+ f.service.approveContact(uid,{name:'רחל',email:'regular@example.test'},'owner');
+ assert.match(await press('4'),/ללא שליחה/);await press('8');
+ set(true,0);assert.throws(()=>set(false,0));
+ assert.equal(line.overview().pilotMail,false);
+ assert.match(await press('4'),/לכתיבת מייל/);
+ await press('1');await press('1');
+ const file=(await press('1')).match(/,record,\/98,(ML[a-f0-9]{20}),no/);
+ await press('ivr2:/98/'+file[1]+'.wav');
+ assert.match(await settle(),/לאישור ושליחה/);
+ assert.equal(sent.length,0);
+ if(revoke)set(false,1);
+ await press('1');
+ assert.match(await settle(),revoke?/השליחה אינה זמינה/:/שרת המייל קיבל/);
+ await call();assert.equal(sent.length,revoke?0:1);
+ if(!revoke)assert.equal(sent[0].to,'regular@example.test');
+ assert.equal(f.store.list('delivery').length,0);
+});

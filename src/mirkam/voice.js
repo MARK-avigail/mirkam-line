@@ -373,6 +373,7 @@ export function createVoice(service,transport={}){
             const approved=m.status==='approved'?m:service.approveMessage(m.id,uid,true,m.revision);
             c=job(c,'family-mail',async()=>{
               validate();
+              if(transport.familyDelivery&&!transport.familyDelivery(uid))throw Error('השליחה אינה זמינה כרגע.');
               await service.sendMessage(approved.id,uid,approved.revision);
               return {phase:'main',messagePresented:null,speech:'שרת המייל קיבל את ההודעה. זו אינה הוכחת קריאה.'};
             });out=redirect();

@@ -85,7 +85,38 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       petitionFax:!!(send&&service.providers.supports?.('fax')),petitionEmail:!!(send&&service.providers.supports?.('email')),
       vip:BRANCHES.some(b=>b.digit==='6')};
   }
+  function regularSpeech(user){
+    const grant=store.get('voice-test','single');
+    return scoped&&subscribed(user)&&(settings().members||
+      (grant?.userId===user.id&&grant.pilot===pilot&&grant.until>now()));
+  }
+  function memberMail(user){
+    if(!scoped||!user||user.code===pilot)return null;
+    const grant=store.get('member-mail',user.id);
+    const enabled=grant?.pilot===pilot&&grant.enabled===true;
+    const reason=!user.active||user.oversight||!subscribed(user)?'נדרש מינוי פעיל':
+      !interactive||!memberConfigured()||!regularSpeech(user)?'נדרש אישור דיבור בתוקף':
+      !service.contacts(user.id).length?'נדרש איש קשר מאושר':
+      typeof service.providers.familyMail!=='function'||service.providers.supports?.('email')!==true?'שירות המייל אינו מוגדר':'';
+    return {enabled,reason,revision:grant?.revision||0};
+  }
+  function configureMemberMail(data,actor){
+    if(!scoped||typeof data.userId!=='string'||typeof data.enable!=='boolean'||data.confirmed!==true)
+      throw Error('נדרש אישור מפורש למנוי.');
+    return store.atomic(()=>{
+      const user=store.get('user',data.userId);
+      const current=memberMail(user);
+      if(!current||data.revision!==current.revision)throw Error('יש לרענן את תיק המשתמש.');
+      if(data.enable&&current.reason)throw Error(current.reason);
+      const prev=store.get('member-mail',user.id);
+      const grant={id:user.id,pilot,enabled:data.enable};
+      if(prev)store.put('member-mail',{...prev,...grant});
+      else store.create('member-mail','staff',grant);
+      store.audit(actor,data.enable?'member-mail.enabled':'member-mail.disabled',user.id);
+    });
+  }
   function configure(data,actor){
+    if(data?.key==='memberMail')return configureMemberMail(data,actor);
     if(!scoped||!['mail','members'].includes(data?.key)||typeof data.enable!=='boolean'||data.confirmed!==true)
       throw Error('נדרש אישור מפורש לשינוי הגדרה אחת.');
     return store.atomic(()=>{
@@ -103,8 +134,15 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const canRecord=s=>interactive&&(pilot===undefined||s.pilot===true||s.voiceTest===true);
   const send=interactive&&delivery===true&&pilot===undefined;
   // A separate owner opt-in for family mail never enables petition delivery.
-  const mailReady=uid=> (send||(interactive&&/^\d{6}$/.test(pilot||'')&&uid&&identity.user(uid).code===pilot&&settings().mail))&&
-    typeof service.providers.familyMail==='function'&&service.providers.supports?.('email')===true;
+  function mailReady(uid){
+    if(typeof service.providers.familyMail!=='function'||service.providers.supports?.('email')!==true)return false;
+    if(send)return true;
+    if(!interactive||!scoped||!uid)return false;
+    const user=identity.user(uid);
+    if(user.code===pilot)return settings().mail;
+    const access=memberMail(user);
+    return access.enabled&&!access.reason;
+  }
   const available=(s,branch,digit)=>readOnly(branch,digit)||(canRecord(s)&&(
     (['1','3'].includes(branch)&&['1','2'].includes(digit))||
     (['2','4'].includes(branch)&&digit==='1')||(branch==='5'&&digit==='3')));
@@ -179,9 +217,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(!user.active||user.oversight||c.userId!==user.id||
          (s.uid && s.uid!==user.id)||!phases.has(c.phase))fail();
       s.pilot=/^\d{6}$/.test(pilot||'')&&user.code===pilot;
-      const grant=!s.pilot&&/^\d{6}$/.test(pilot||'')&&store.get('voice-test','single');
-      s.voiceTest=!s.pilot&&scoped&&((grant?.userId===user.id&&grant.pilot===pilot&&grant.until>now())||settings().members)
-        &&subscribed(user);
+      s.voiceTest=!s.pilot&&regularSpeech(user);
       if(!canRecord(s)&&!['main','branch','family-inbox'].includes(c.phase))fail();
       s.uid=user.id;
       return user;
@@ -485,5 +521,5 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     }).finally(()=>{s.pending=null;});
     return s.pending;
   }
-  return {handle,purge,overview,configure,memberConfigured,clear(){for(const s of active.values())close(s);}};
+  return {handle,purge,overview,configure,memberMail,memberConfigured,clear(){for(const s of active.values())close(s);}};
 }

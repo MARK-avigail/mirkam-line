@@ -154,3 +154,21 @@ test('owner readiness includes court coverage without leaking it to staff or dup
  const {token}=service.staff.login(staff.id,staff.password);
  assert.equal((await request(server,'/api/admin/status',{token})).body.lineAccess,undefined);
 });
+
+test('personal mail grant is owner only and cannot be activated without speech',async t=>{
+ const before=process.env.YEMOT_AUDIO_PILOT_CODE;
+ t.after(()=>{if(before===undefined)delete process.env.YEMOT_AUDIO_PILOT_CODE;else process.env.YEMOT_AUDIO_PILOT_CODE=before;});
+ process.env.YEMOT_AUDIO_PILOT_CODE='000000';
+ const {server,service,store}=fixture(t);
+ const {user}=enroll(service);
+ const staff=service.staff.create('test','support','owner');
+ const {token}=service.staff.login(staff.id,staff.password);
+ const body={key:'memberMail',userId:user.id,revision:0,confirmed:true,enable:true};
+ const post=token=>request(server,'/api/admin/line-access',{method:'POST',body,token});
+ assert.equal((await post(token)).status,403);
+ assert.equal((await post(admin)).status,400);
+ assert.equal(store.list('member-mail').length,0);
+ const profile=await request(server,'/api/admin/users/'+user.id,{token:admin});
+ assert.equal(profile.body.memberMail.enabled,false);
+ assert.match(profile.body.memberMail.reason,/דיבור/);
+});
