@@ -172,7 +172,7 @@ export function createVoice(service,transport={}){
         }
         else if(c.phase==='main'){
           const completion=c.speech;c={...c,speech:null};
-          if(digit==='6'&&user.oversight){c=save({...c,phase:'oversight'});out=redirect();}else {const b=BRANCHES.find(b=>b.digit===digit);if(b){c=save({...c,phase:'branch',branch:b.digit});out=redirect();}else out=gather(BRANCHES.map(b=>`${b.title}, הקישו ${b.digit}`).join('. ')+(user.oversight?'. לפיקוח הקישו 6.':''));}
+          if(digit===(transport.oversightDigit||'6')&&user.oversight){c=save({...c,phase:'oversight'});out=redirect();}else {const b=BRANCHES.find(b=>b.digit===digit);if(b){c=save({...c,phase:'branch',branch:b.digit});out=redirect();}else out=gather(BRANCHES.map(b=>`${b.title}, הקישו ${b.digit}`).join('. ')+(user.oversight?'. לפיקוח הקישו '+(transport.oversightDigit||'6')+'.':''));}
           if(completion)out=out.includes('<Gather')?out.replace(/(<Say[^>]*>)/,match=>match+escape(completion)+' '):say(completion)+out;
         }else if(c.phase==='oversight'){
           service.oversight.require(uid);

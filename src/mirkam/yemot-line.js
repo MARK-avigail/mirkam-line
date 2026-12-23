@@ -2,6 +2,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {createVoice} from './voice.js';
 
+import {phoneMenu} from './phonebook.js';
 import {BRANCHES} from './workflow.js';
 
 // Use the same permissions to announce and dispatch read-only member actions.
@@ -57,6 +58,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
   const subscribed=u=>u.membership==='free'||u.paidUntil>Date.now()||u.trialUntil>Date.now();
+  const combined=u=>u.oversight===true&&u.combinedLine===true&&subscribed(u);
+  const oversightPhases=new Set(['oversight','oversight-user','oversight-read','oversight-confirm']);
   const scoped=/^\d{6}$/.test(pilot||'');
   function settings(){
     const saved=store.get('line-access','owner');
@@ -72,7 +75,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   }
   function overview(){
     const policy=settings(),member=memberConfigured(),audio=member&&interactive;
-    const users=store.list('user').filter(u=>u.active&&!u.oversight&&subscribed(u));
+    const activeUsers=store.list('user').filter(u=>u.active&&subscribed(u));
+    const users=activeUsers.filter(u=>!u.oversight);
     const primary=users.find(u=>u.code===pilot),regular=users.filter(u=>u!==primary);
     const prisons=new Set(service.destinations().flatMap(t=>t.prisons||[]));
     const grant=store.get('voice-test','single');
@@ -83,10 +87,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       pilotContact:!!primary&&service.contacts(primary.id).length>0,
       pilotMail:!!(primary&&audio&&mailReady(primary.id)),smtp:!!service.providers.supports?.('email'),
       petitionFax:!!(send&&service.providers.supports?.('fax')),petitionEmail:!!(send&&service.providers.supports?.('email')),
-      vip:BRANCHES.some(b=>b.digit==='6')};
+      combinedCount:activeUsers.filter(combined).length,
+      vip:activeUsers.some(u=>(!u.oversight||combined(u))&&phoneMenu(service,u.id))};
   }
   function regularSpeech(user){
     const grant=store.get('voice-test','single');
+    if(combined(user))return true;
     return scoped&&subscribed(user)&&(settings().members||
       (grant?.userId===user.id&&grant.pilot===pilot&&grant.until>now()));
   }
@@ -94,7 +100,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     if(!scoped||!user||user.code===pilot)return null;
     const grant=store.get('member-mail',user.id);
     const enabled=grant?.pilot===pilot&&grant.enabled===true;
-    const reason=user.oversight?'פיקוח טלפוני פעיל. חשבון פיקוח אינו יכול להשתמש בקו המנויים':
+    const reason=user.oversight&&!combined(user)?'פיקוח טלפוני פעיל. חשבון פיקוח אינו יכול להשתמש בקו המנויים':
       !user.active?'החשבון חסום':!subscribed(user)?'נדרש מינוי פעיל':
       !interactive||!memberConfigured()||!regularSpeech(user)?'נדרש אישור דיבור בתוקף':
       !service.contacts(user.id).length?'נדרש איש קשר מאושר':
@@ -156,6 +162,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const voice=createVoice(service,{
     callPattern:roots,
     draftOnly:!send,
+    oversightDigit:'9',
     familyDelivery:mailReady,
     chatVoiceExit:sid=>active.get(sid)?.member===true,
     onJob:(sid,id,work)=>{
@@ -215,11 +222,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         return;
       }
       const {user}=identity.authenticate(c.token);
-      if(!user.active||user.oversight||c.userId!==user.id||
-         (s.uid && s.uid!==user.id)||!phases.has(c.phase))fail();
+      const dual=combined(user);
+      if(!user.active||(user.oversight&&!dual)||c.userId!==user.id||
+         (s.uid && s.uid!==user.id)||!(phases.has(c.phase)||(dual&&oversightPhases.has(c.phase))))fail();
       s.pilot=/^\d{6}$/.test(pilot||'')&&user.code===pilot;
       s.voiceTest=!s.pilot&&regularSpeech(user);
-      if(!canRecord(s)&&!['main','branch','family-inbox'].includes(c.phase))fail();
+      if(!canRecord(s)&&!oversightPhases.has(c.phase)&&!['main','branch','family-inbox'].includes(c.phase))fail();
       s.uid=user.id;
       return user;
     }
@@ -306,6 +314,29 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       data.RecordingUrl=s.record;
     }else if(value!==undefined){
       if(!c||!c.inputNonce||s.nonce!==c.inputNonce)fail();
+      if(s.member&&c.phase==='main'&&(s.mode==='phonebook'||value==='6')){
+        const directory=phoneMenu(service,s.uid);
+        if(s.mode!=='phonebook'&&directory){
+          s.directory=directory;
+          return ask(s,[...menuChoices(directory.items),'לחזרה לתפריט שמונה, לסיום שבע'],'phonebook');
+        }
+        if(s.mode==='phonebook'&&directory&&JSON.stringify(directory)===JSON.stringify(s.directory)){
+          const target=directory.items.find(item=>item.digit===value);
+          if(target){
+            store.audit('line','phonebook.transfer_requested',s.uid);
+            close(s);
+            return 'go_to_folder='+target.folder;
+          }
+          if(!['7','8'].includes(value))return ask(s,['בחרו מקש מהרשימה',...menuChoices(directory.items),'לחזרה שמונה'],'phonebook');
+        }
+        s.directory=null;
+        s.mode='keys';
+        if(value!=='7')value='8';
+      }
+      if(s.member&&c.phase==='oversight-user'&&s.n===6&&!/^\d{6}$/.test(value)){
+        if(value==='8'||value==='7')s.n=1;
+        else return ask(s,'הקישו שש ספרות של קוד המשתמש, לחזרה שמונה וסולמית','keys',6);
+      }
       if(s.member&&s.n===6&&(value==='EMPTY'||/^\d{0,5}$/.test(value))){
         if(!['login-code','login-pin'].includes(c.phase))fail();
         // A complete six-digit code (including a leading nine) always goes to authentication.
@@ -450,7 +481,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           const open=BRANCHES.filter(b=>b.children.some(item=>available(s,b.digit,item.digit)));
           const intro=s.welcome?'שלום, טוב שאתם כאן':greeting;
           s.welcome=false;
-          return ask(s,[intro,...menuChoices(open),'לסיום, הקישו שבע'],'keys',n);
+          const extras=[];
+          if(phoneMenu(service,s.uid))extras.push('לספר הטלפונים, הקישו שש');
+          if(combined(identity.user(s.uid)))extras.push('לפיקוח, הקישו תשע');
+          return ask(s,[intro,...menuChoices(open),...extras,'לסיום, הקישו שבע'],'keys',n);
         }
         if(s.member&&c.phase==='branch'&&data.Digits===undefined){
           const branch=BRANCHES.find(b=>b.digit===c.branch);

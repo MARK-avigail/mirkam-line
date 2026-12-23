@@ -1201,3 +1201,56 @@ for(const revoke of [false,true])test('regular family mail requires personal per
  if(!revoke)assert.equal(sent[0].to,'regular@example.test');
  assert.equal(f.store.list('delivery').length,0);
 });
+
+import {editBook} from '../../src/mirkam/phonebook.js';
+for(const scenario of ['ok','no approval','wrong account','revoked','changed','back','missing route','invalid route','expired'])test('phonebook 6 '+scenario,async t=>{
+ const f=setup(t),id=f.user.id,phone='0500000000',owner={role:'owner',actor:'owner'};
+ const edit=data=>editBook(f.store,id,owner,data);
+ if(scenario!=='no approval'){
+   edit({action:'grant',revision:0,confirm:true});
+   edit({action:'assign',revision:1,confirm:true,digit:'1',name:'מאיה',phone});
+ }
+ if(scenario==='expired')f.store.put('user',{...f.store.get('user',id),trialUntil:1,membership:'trial'});
+ if(scenario!=='missing route')process.env.YEMOT_VIP_ROUTES=JSON.stringify([{userId:scenario==='wrong account'?'other':id,approved:true,phone,folder:scenario==='invalid route'?'/123&x':'/321'}]);
+ const {press,call}=await memberFlow(t,f);
+ const main=await call();
+ if(['no approval','wrong account','missing route','invalid route','expired'].includes(scenario)){
+   assert.doesNotMatch(main,/ספר הטלפונים/);
+   assert.doesNotMatch(await press('6'),/מאיה|go_to_folder/);return;
+ }
+ assert.match(main,/ספר הטלפונים/);
+ const menu=await press('6');assert.match(menu,/מאיה/);assert.doesNotMatch(menu,/0500000000|321/);
+ if(scenario==='revoked')edit({action:'revoke',revision:2});
+ if(scenario==='changed')edit({action:'assign',revision:2,confirm:true,digit:'1',name:'אחר',phone:'0500000001'});
+ if(scenario==='ok'){
+   assert.doesNotMatch(await press('9'),/go_to_folder/);
+   assert.equal(await press('1'),'go_to_folder=/321');
+   assert.equal(f.store.list('call')[0].token,null);
+ }else assert.match(await press(scenario==='back'?'8':'1'),/כותבים עתירה/);
+});
+
+test('dual account keeps personal speech after trial, separates VIP 6 and oversight 9, rechecks role',async t=>{
+ const f=setup(t),id=f.user.id;
+ process.env.YEMOT_AUDIO_PILOT_CODE='000000';
+ f.service.oversight.grant(id,'owner');
+ f.store.put('user',{...f.store.get('user',id),combinedLine:true,trialUntil:1});
+ const other=f.service.identity.register({name:'אחר',identity:'987654321',prison:'בדיקה',prisonerNumber:'456'},'owner');
+ const {press,call}=await memberFlow(t,f);
+ assert.match(await call(),/לפיקוח, הקישו תשע/);
+ assert.doesNotMatch(await press('6'),/מצב שירות|שיחות משתמש/);
+ assert.match(await press('3'),/שיחה חדשה/);
+ await press('8');
+ assert.match(await press('9'),/שיחות משתמש/);
+ assert.match(await press('2'),/שש ספרות/);
+ assert.match(await press(other.user.code),/אין פריטים שמורים/);
+ await press('8');
+ const edit=data=>editBook(f.store,id,{role:'owner',actor:'owner'},data);
+ edit({action:'grant',revision:0,confirm:true});
+ edit({action:'assign',revision:1,confirm:true,digit:'1',name:'מאיה',phone:'0500000000'});
+ process.env.YEMOT_VIP_ROUTES=JSON.stringify([{userId:id,approved:true,phone:'0500000000',folder:'/321'}]);
+ assert.match(await press('6'),/מאיה/);
+ assert.match(await press('8'),/לפיקוח/);
+ assert.match(await press('9'),/שיחות משתמש/);
+ f.store.put('user',{...f.store.get('user',id),combinedLine:false});
+ assert.equal(await call(),end);
+});

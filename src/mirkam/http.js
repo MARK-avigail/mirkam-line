@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
+import {book,editBook,phoneMenu} from './phonebook.js';
 import { safeUser } from './identity.js';
 import { documentTemplate, documentPackage, missing } from './documents.js';
 import { BRANCHES } from './workflow.js';
@@ -140,6 +141,20 @@ export function createMirkamServer(service){
         }
         if(suffix==='logout'&&method==='POST'){service.staff.logout((req.headers.authorization||'').replace(/^Bearer /,''));return send({ok:true});}
         if(suffix==='owner-profile'&&method==='POST')return send({ok:true,result:service.staff.createOwner(data.username,data.name,actor)});
+        if(suffix==='oversight/member'&&method==='POST'){
+          if(auth.role!=='owner')return send({ok:false},403);
+          if(data.confirmed!==true||typeof data.enable!=='boolean'||typeof data.userId!=='string'||!Number.isSafeInteger(data.revision))
+            throw Error('נדרש אישור מפורש לשילוב הרשאות.');
+          service.store.atomic(()=>{
+            const user=service.store.get('user',data.userId);
+            if(!user?.oversight||user.revision!==data.revision||(data.enable&&!user.active))
+              throw Error('יש לרענן את תיק המשתמש ולוודא שהחשבון פעיל.');
+            service.store.put('user',{...user,combinedLine:data.enable},data.revision);
+            service.identity.revoke(user.id);
+            service.store.audit(actor,data.enable?'oversight.member.enabled':'oversight.member.disabled',user.id);
+          });
+          return send({ok:true});
+        }
         if(suffix==='oversight/revoke'&&method==='POST'){
           if(auth.role!=='owner')return send({ok:false},403);
           if(data.confirmed!==true||typeof data.userId!=='string'||!Number.isSafeInteger(data.revision))
@@ -147,7 +162,7 @@ export function createMirkamServer(service){
           service.store.atomic(()=>{
             const user=service.store.get('user',data.userId);
             if(!user?.oversight||user.revision!==data.revision)throw Error('יש לרענן את תיק המשתמש.');
-            service.store.put('user',{...user,oversight:false},data.revision);
+            service.store.put('user',{...user,oversight:false,combinedLine:false},data.revision);
             service.identity.revoke(user.id);
             service.store.audit(actor,'oversight.revoked',user.id);
           });
@@ -209,6 +224,11 @@ export function createMirkamServer(service){
           });
           return send({ok:true});
         }
+        const phonebook=suffix.match(/^users\/([a-f0-9-]+)\/phonebook$/);
+        if(phonebook&&method==='POST'){
+          if(auth.role!=='owner')return send({ok:false,error:'אין הרשאה לתפקיד זה.'},403);
+          return send({ok:true,phonebook:editBook(service.store,phonebook[1],auth,data)});
+        }
         const dossier=suffix.match(/^users\/([a-f0-9-]+)(?:\/(contacts))?$/);
         if(dossier&&method==='GET'&&!dossier[2]){
           const account=service.store.get('user',dossier[1]);if(!account)throw Object.assign(Error('המשתמש לא נמצא.'),{status:404});
@@ -218,6 +238,8 @@ export function createMirkamServer(service){
             const grant=service.store.get('voice-test','single'),pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
             const assigned=grant?.userId===account.id&&grant.until>Date.now();
             const eligible=/^\d{6}$/.test(pilot||'')&&account.code!==pilot&&account.active&&!account.oversight&&service.membership(account.id).status!=='expired';
+            result.phonebook=book(service.store,account.id);
+            result.routedKeys=account.active?phoneMenu(service,account.id)?.items.map(i=>i.digit)||[]:[];
             const mail=line.memberMail(account);
             if(mail)result.memberMail=mail;
             result.courtNames=service.destinations().filter(d=>d.prisons?.includes(account.prison)).map(d=>d.name);

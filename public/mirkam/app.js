@@ -261,11 +261,46 @@ function reviewAdminMail(userId,item,contact){
  if(item.status==='approved')button('שליחת המייל',async()=>{const r=await api('admin/users/'+userId+'/messages/'+item.id+'/send','POST',{revision:item.revision},true);reviewAdminMail(userId,r.item,contact);},p);
  button('חזרה להודעות המשתמש',()=>openUser(userId,'messages'),p);
 }
+function phonebookPanel(content,id,r){
+ const b=r.phonebook||{revision:0,enabled:false,entries:[]};
+ const update=async data=>{
+   await api('admin/users/'+id+'/phonebook','POST',{...data,revision:b.revision},true);
+   await openUser(id,'phonebook');
+ };
+ content.append(node('h3','ספר טלפונים · שלוחה 6'),node('p','רק בעלת המערכת יכולה לאשר גישה ויעדים. חיבור בפועל דורש גם שלוחה מוגנת ומאושרת אצל ספק הטלפוניה.'));
+ if(!b.enabled){
+   button('אישור VIP לספר הטלפונים',async()=>{
+     if(window.confirm('לאשר ספר טלפונים עבור '+r.user.name+'?'))await update({action:'grant',confirm:true});
+   },content);
+   return;
+ }
+ for(const e of b.entries){
+   const row=node('div');
+   row.append(node('p','מקש '+e.digit+' · '+e.name+' · '+e.phone+((r.routedKeys||[]).includes(e.digit)?' · הוגדר נתיב, נדרשת בדיקה':' · ממתין לחיבור')));
+   button('הסרת '+e.name,async()=>{
+     if(window.confirm('להסיר את '+e.name+'?'))await update({action:'remove',digit:e.digit});
+   },row);
+   content.append(row);
+ }
+ const key=input('מקש פנוי או להחלפה (1 עד 6 או 9)','text',content);
+ const label=input('שם להשמעה','text',content);
+ const number=input('מספר ישראלי מאושר','tel',content);
+ number.dir='ltr';
+ button('אישור יעד ושמירה',async()=>{
+   const digit=key.value.trim(),name=label.value.trim(),phone=number.value.trim();
+   const existing=b.entries.find(e=>e.digit===digit);
+   if(window.confirm((existing?'להחליף את '+existing.name+'? ':'')+'לאשר עבור '+r.user.name+' את '+name+' במספר '+phone+' במקש '+digit+'?'))
+     await update({action:'assign',digit,name,phone,confirm:true});
+ },content);
+ button('ביטול VIP ומחיקת היעדים',async()=>{
+   if(window.confirm('לבטל את הגישה ולמחוק את ספר הטלפונים של '+r.user.name+'?'))await update({action:'revoke'});
+ },content);
+}
 async function openUser(id,tab='profile'){
  const r=await api('admin/users/'+id,'GET',undefined,true);selectedUserId=id;enterArea('management');const p=$('admin-pane');p.replaceChildren();backToUsers(p);
  p.append(node('h1',r.user.name),node('p',r.user.prison+' · '+(r.user.active===false?'מושעה':'פעיל')));
  const tabs=node('nav');tabs.className='profile-tabs';tabs.setAttribute('aria-label','תיק משתמש');const content=node('div');content.className='profile-content';
- const labels=[['profile','פרטים'],['drafts','עתירות'],['messages','הודעות'],['deliveries','משלוחים'],...(adminRole==='owner'?[['faxes','פקסים שהתקבלו'],['recordings','הקלטות']]:[]),['conversations','שיחות'],['contacts','אנשי קשר'],['tickets','פניות']];
+ const labels=[['profile','פרטים'],['drafts','עתירות'],['messages','הודעות'],['deliveries','משלוחים'],...(adminRole==='owner'?[['faxes','פקסים שהתקבלו'],['recordings','הקלטות'],['phonebook','ספר טלפונים']]:[]),['conversations','שיחות'],['contacts','אנשי קשר'],['tickets','פניות']];
  const render=key=>{
   stopRecordingPlayback();clearCredentials();content.replaceChildren();for(const b of tabs.children)b.setAttribute('aria-current',b.datasetTab===key?'page':'false');
   if(key==='profile'){
@@ -277,7 +312,13 @@ async function openUser(id,tab='profile'){
     button('בחירת בית משפט לבית הסוהר',()=>courtDirectory(r.user),content);
    }
    if(adminRole==='owner'&&r.user.oversight){
-    content.append(node('strong','פיקוח טלפוני פעיל. יש גישה למידע של אחרים והכניסה לקו המנויים חסומה.'));
+    const combined=r.user.combinedLine===true;
+    content.append(node('strong',combined?'שירותי מנוי ופיקוח פעילים יחד. בתפריט הראשי מקש 9 לפיקוח.':'פיקוח טלפוני פעיל. יש גישה למידע של אחרים והכניסה לקו המנויים חסומה.'));
+    button(combined?'הפסקת השילוב בקו':'שילוב מנוי ופיקוח בקו',async()=>{
+     if(!window.confirm(combined?'להפסיק את הגישה המשולבת לקו ולשמור את הרשאת הפיקוח?':'לאשר ל'+r.user.name+' שירותי מנוי ודיבור מתמשך לפי מכסה, לצד פיקוח במקש 9? פיקוח מאפשר לשמוע שיחות ומסמכים של אחרים ולחסום חשבונות. השימוש בדיבור עשוי לעלות כסף. מייל וספר טלפונים דורשים אישורים נפרדים. החיבורים הקיימים ינותקו.'))return;
+     await api('admin/oversight/member','POST',{userId:id,revision:r.user.revision,confirmed:true,enable:!combined},true);
+     await openUser(id);
+    },content);
     button('ביטול פיקוח טלפוני',async()=>{
      if(!window.confirm('לבטל פיקוח עבור '+r.user.name+'? הגישה למידע של אחרים תבוטל והחיבורים הקיימים ינותקו. המינוי ללא חיוב והרשאות הדיבור והדואר הקיימות יישמרו.'))return;
      await api('admin/oversight/revoke','POST',{userId:id,revision:r.user.revision,confirmed:true},true);
@@ -293,7 +334,7 @@ async function openUser(id,tab='profile'){
      await openUser(id);
     },content);
    }
-   if(adminRole==='owner'&&r.voiceTest){
+   if(adminRole==='owner'&&r.voiceTest&&!r.user.combinedLine){
     const {until,revision,eligible}=r.voiceTest;
     if(until)content.append(node('p','בדיקת הדיבור אושרה עד '+new Date(until).toLocaleString('he-IL',{timeZone:'Asia/Jerusalem'})+' שעון ישראל.'));
     if(eligible||until)button(until?'ביטול בדיקת דיבור':'אישור בדיקת דיבור ל־24 שעות',async()=>{
@@ -304,9 +345,10 @@ async function openUser(id,tab='profile'){
    }
    button('קוד משתמש למסירה',async()=>{const result=await api('admin/users/'+id+'/code','GET',undefined,true);showCredentials(r.user.name,{code:result.code});button('חזרה לתיק המשתמש',()=>openUser(id),$('admin-pane'));},content);
    button('איפוס PIN',async()=>{if(!window.confirm('לאפס את ה-PIN של '+r.user.name+'? הקוד הקודם לא יעבוד והחיבורים הקיימים יבוטלו.'))return;const result=await api('admin/users/'+id+'/reset','POST',{},true);showCredentials(r.user.name,result.result);button('חזרה לתיק המשתמש',()=>openUser(id),$('admin-pane'));},content);
-   if(adminRole==='owner'){const extra=node('details');extra.className='advanced-permissions';extra.append(node('summary','הרשאות פיקוח מיוחדות'),node('p','פיקוח מאפשר גישה למידע של משתמשים אחרים וכולל מינוי ללא חיוב. אינו הרשאת ניהול באפליקציה.'));if(r.user.oversight)extra.append(node('p','פיקוח טלפוני כבר מופעל.'));else button('הענקת פיקוח טלפוני',async()=>{if(!window.confirm('להעניק ל-'+r.user.name+' גישה לשיחות, מסמכים וחשבונות של אחרים? הפיקוח חוסם כניסה לקו המנויים ואינו נדרש למינוי ללא חיוב.'))return;await api('admin/oversight','POST',{userId:id},true);await openUser(id);},extra);content.append(extra);}
+   if(adminRole==='owner'){const extra=node('details');extra.className='advanced-permissions';extra.append(node('summary','הרשאות פיקוח מיוחדות'),node('p','פיקוח מאפשר גישה למידע של משתמשים אחרים וכולל מינוי ללא חיוב. אינו הרשאת ניהול באפליקציה.'));if(r.user.oversight)extra.append(node('p','פיקוח טלפוני כבר מופעל.'));else button('הענקת פיקוח טלפוני',async()=>{if(!window.confirm('להעניק ל-'+r.user.name+' גישה לשיחות, מסמכים וחשבונות של אחרים? לאחר מכן תידרש הסכמה נפרדת לשילוב בקו המנויים.'))return;await api('admin/oversight','POST',{userId:id},true);await openUser(id);},extra);content.append(extra);}
    return;
   }
+  if(key==='phonebook'&&adminRole==='owner')return phonebookPanel(content,id,r);
   if(key==='recordings'){
    content.append(node('p','קטעי דיבור שמורים של המשתמש. זו אינה הקלטה רציפה של השיחה.'));
    const recordings=r.recordings||[];
@@ -410,7 +452,8 @@ function lineAccess(p,r){
  row('דואר למנויים רגילים','הרשאה אישית בתיק המשתמש, בכפוף למינוי, דיבור ואיש קשר מאושר');
  row('תשובות נכנסות',r.inbox?'קליטה מוגדרת, יש לבדוק תשובה אמיתית':'קליטה לא מוגדרת');
  row('5 · עדכונים ומינוי','פנייה קולית זמינה רק לבעלי גישה לדיבור');
- row('6 · ספר טלפונים',r.vip?'נדרשת בדיקת הרשאות':'לא פעיל בגרסה זו');
+ row('חשבונות מנוי ופיקוח משולבים',String(r.combinedCount||0));
+ row('6 · ספר טלפונים',r.vip?'נדרשת בדיקת חיוג':'אישור בתיק המשתמש וחיבור יעד מוגן נדרשים');
  row('פקס',r.petitionFax?'נדרש אימות מסירה':r.faxTrial?'בדיקה בלבד':'שליחה כבויה');
  if(r.pilotId)button('תיק חשבון הפיילוט',()=>openUser(r.pilotId),box);
  if(r.extraId)button('תיק מנוי הבדיקה',()=>openUser(r.extraId),box);

@@ -198,3 +198,21 @@ test('owner can correct oversight without losing free membership or the voice gr
  assert.ok(after.voiceTest.until>Date.now());assert.doesNotMatch(after.memberMail.reason,/פיקוח|מינוי פעיל/);
  assert.equal((await post(admin)).status,400);
 });
+
+test('combined line requires owner, current oversight, fresh revision and explicit confirmation',async t=>{
+ const {server,service,store}=fixture(t),{user,pin}=enroll(service);
+ const staff=service.staff.create('test','support','owner');
+ const post=(token,enable,revision,confirmed=true)=>request(server,'/api/admin/oversight/member',{token,method:'POST',body:{userId:user.id,revision,enable,confirmed}});
+ assert.equal((await post(admin,true,1)).status,400);
+ service.oversight.grant(user.id,'owner');
+ const session=service.identity.login(user.code,pin);
+ assert.equal((await post(service.staff.login(staff.id,staff.password).token,true,2)).status,403);
+ assert.equal((await post(admin,true,2,false)).status,400);
+ assert.equal((await post(admin,true,1)).status,400);
+ assert.equal((await post(admin,true,2)).status,200);
+ assert.throws(()=>service.identity.authenticate(session.token));
+ assert.equal(store.get('user',user.id).combinedLine,true);
+ assert.equal((await post(admin,false,3)).status,200);
+ assert.equal(store.get('user',user.id).combinedLine,false);
+ assert.equal(store.get('user',user.id).oversight,true);
+});

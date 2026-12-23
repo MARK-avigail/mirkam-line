@@ -84,3 +84,20 @@ test('owner sees oversight warning and can return the account to ordinary servic
  await u.all.find(x=>x.textContent==='ביטול פיקוח טלפוני').onclick();
  assert.equal(user.oversight,false);assert.doesNotMatch(u.text('admin-pane'),/הכניסה לקו המנויים חסומה/);
 });
+
+test('owner opts in to joined permissions without losing existing oversight',async()=>{
+ const user={id:'abc',name:'בדיקה',prison:'בדיקה',active:true,oversight:true,revision:4};
+ const u=ui(async(url,options)=>{
+  if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
+  if(url==='/api/admin/users')return json({ok:true,items:[user]});
+  if(url==='/api/admin/users/abc')return json({ok:true,user});
+  assert.equal(url,'/api/admin/oversight/member');
+  assert.deepEqual(JSON.parse(options.body),{userId:user.id,confirmed:true,enable:true,revision:4});
+  user.combinedLine=true;return json({ok:true});
+ });
+ await u.submit('staff-login-form');await u.click('admin-users');
+ await u.all.find(x=>x.className==='user-row').onclick();
+ await u.all.find(x=>x.textContent==='שילוב מנוי ופיקוח בקו').onclick();
+ assert.equal(user.combinedLine,true);assert.equal(user.oversight,true);
+ assert.match(u.text('admin-pane'),/מקש 9 לפיקוח/);
+});
