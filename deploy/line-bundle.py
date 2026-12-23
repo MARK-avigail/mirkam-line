@@ -3,7 +3,8 @@ import os,sys,subprocess
 from pathlib import Path
 
 COURT_HELPER='cf9874dcfbae372ed1e9b613f3fd9feb953f293e'
-REV='91d82e838239516ed689a0f85a96ee4a27464f77'
+REV='058192e62871751906beb48d4ab2371d732075d2'
+ACCESS='91d82e838239516ed689a0f85a96ee4a27464f77'
 MAIL='f7a953da297d820225bb44dc5b7cba8dc94814b8'
 BUNDLE='1e8105175261558334d9ba8a3f884b8f4bac37dd'
 COURTS='7de4d53381faaa7445233960c714c9419b913d99'
@@ -33,8 +34,13 @@ def stage(c,m,q,a):
     def installed(path):return m['isolated'](base,'cat /app/'+path)
     http='src/mirkam/http.js'
     data=installed(http)
-    prev=next((r for r in (REV,MAIL,BUNDLE,VOICE24,FAXTEST,COURTS) if data==source(r,http)),None)
+    prev=next((r for r in (REV,ACCESS,MAIL,BUNDLE,VOICE24,FAXTEST,COURTS) if data==source(r,http)),None)
     check(prev,'UNKNOWN_HTTP_NO_CHANGE')
+    book='src/mirkam/phonebook.js'
+    if prev==REV:paths.append(book)
+    else:
+        check(not env.get('YEMOT_VIP_ROUTES'),'REVIEW_PREEXISTING_VIP')
+        m['isolated'](base,'test ! -e /app/'+book)
     if prev==COURTS:
         check(env.get('ICTFAX_TRIAL_ENABLED')!='yes','FAX_CONFIG_REVIEW')
         m['isolated'](base,'test ! -e /app/'+trial)
@@ -42,34 +48,36 @@ def stage(c,m,q,a):
     for path in paths:
         check(installed(path)==source(prev,path),'REVIEW_'+path.split('/')[-1])
     if prev==REV:
-        print('ACCESS_ALREADY_INSTALLED_NO_RESTART')
+        print('DUAL_ALREADY_INSTALLED_NO_RESTART')
         return summary(m,a)
     if prev==COURTS:paths.append(trial)
+    paths.append(book)
     c['REV']=REV
     print('BUILDING_ISOLATED_BUNDLE',flush=True)
     image=c['build'](m,base,{path:source(REV,path) for path in paths})
-    extra=['scripts/mirkam-tests/'+n for n in ('http.test.js','ictfax.test.js','fax-trial.test.js','ui-harness.js','fax-inbox-ui.test.js','management-ui.test.js','family-inbox.test.js','family-inbox-ui.test.js')]
+    extra=['scripts/mirkam-tests/'+n for n in ('http.test.js','ictfax.test.js','fax-trial.test.js','ui-harness.js','fax-inbox-ui.test.js','management-ui.test.js','shell-dossier.test.js','family-inbox.test.js','family-inbox-ui.test.js')]
     extra.append("scripts/mail/read-family-inbox.py")
     m['isolated'](image,"""unset NODE_ENV
 ln -s /app/src src
 ln -s /app/public public
 ln -s /app/package.json package.json
 tar --no-same-owner -xf -
-node --test-name-pattern='owner can correct oversight|personal mail grant|owner can grant|only owner sees the enabled fax trial|consolidated readiness|owner readiness includes' scripts/mirkam-tests/http.test.js
+node --test-name-pattern='combined line requires|owner can correct oversight|personal mail grant|owner can grant|only owner sees the enabled fax trial|consolidated readiness|owner readiness includes' scripts/mirkam-tests/http.test.js
 node scripts/mirkam-tests/ictfax.test.js
 node scripts/mirkam-tests/fax-trial.test.js
 node scripts/mirkam-tests/fax-inbox-ui.test.js
 node scripts/mirkam-tests/management-ui.test.js
+node scripts/mirkam-tests/shell-dossier.test.js
 node scripts/mirkam-tests/family-inbox.test.js
 node scripts/mirkam-tests/family-inbox-ui.test.js
 """,m['archive']({path:source(REV,path) for path in extra}))
     print('BUNDLE_OFFLINE_TESTS_OK',flush=True)
-    if q['confirm']('Only when idle. One brief app restart. Type ACCESS to install or Enter to skip: ')!='ACCESS':
+    if q['confirm']('Only when idle. One brief app restart. Type DUAL to install or Enter to skip: ')!='DUAL':
         print('NO_SERVICE_CHANGE')
         return
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('ACCESS_INSTALLED_ROUTING_UNCHANGED',flush=True)
+    print('DUAL_INSTALLED_ROUTING_UNCHANGED',flush=True)
     summary(m,a)
 
 if __name__=='__main__':
