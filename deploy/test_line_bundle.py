@@ -9,7 +9,7 @@ class Bundle(unittest.TestCase):
     self.c['build']=Mock(return_value='candidate')
     self.rev=b['COURTS']
     self.env=['YEMOT_AUDIO_PILOT_CODE=123456']
-    self.q={'confirm':Mock(return_value='MAIL')}
+    self.q={'confirm':Mock(return_value='ACCESS')}
     self.a=dict(SUMMARY='test',flags=Mock())
     self.m=dict(APP='line',FAX='fax',check=self.assertTrue,verify_enabled=Mock(),install=Mock(),docker=Mock(return_value=b'{}'),
         layout=Mock(return_value=('old','fax')),health=lambda k:('old' if k=='line' else 'fax',1),
@@ -19,7 +19,7 @@ class Bundle(unittest.TestCase):
  def check_bundle(self):
     with contextlib.redirect_stdout(io.StringIO()):b['stage'](self.c,self.m,self.q,self.a)
  def test_versions(self):
-    for key in ['COURTS','FAXTEST','VOICE24','BUNDLE']:
+    for key in ['COURTS','FAXTEST','VOICE24','BUNDLE','MAIL']:
         with self.subTest(key):
             self.setUp();self.rev=b[key];self.check_bundle()
             self.assertIn('src/mirkam/fax-trial.js',self.c['build'].call_args.args[2])
