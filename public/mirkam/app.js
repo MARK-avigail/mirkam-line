@@ -460,6 +460,34 @@ function showLineActivity(parent,initial){
  const visible=()=>card.isConnected&&epoch===authEpoch&&adminRole==='owner'&&adminSession;
  const labels={test:'בדיקה',login:'הזדהות',menu:'תפריט ראשי',record:'הקלטה',upload:'קבלת הקלטה',processing:'עיבוד בקשה',phonebook:'ספר טלפונים',oversight:'פיקוח',ticket:'פנייה למשרד',document:'מסמכים וטיוטות',delivery:'אפשרויות שליחה',chat:'שיחה עם סיוון',mail:'דואר משפחתי',court:'כתיבת עתירה',service:'שירות ומינוי',other:'פעולה אחרת'};
  const time=(v,day=false)=>new Date(v).toLocaleString('he-IL',{timeZone:'Asia/Jerusalem',...(day?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ const toggle=node('button','הצגת יומן שיחות פרטי');
+ toggle.type='button';
+ const log=node('section');
+ log.hidden=true;
+ parent.append(toggle,log);
+ const outcomes={appExit:'הטיפול בשרת הסתיים',transferRequested:'התבקשה העברה',expired:'תם זמן ההמתנה',providerHangup:'הספק דיווח על ניתוק',capacity:'נדחתה בעומס',active:'פעילה בשרת',unknown:'אין דיווח סיום'};
+ let version=0;
+ toggle.onclick=async()=>{
+  const current=++version;
+  log.hidden=!log.hidden;
+  toggle.textContent=log.hidden?'הצגת יומן שיחות פרטי':'הסתרת היומן';
+  log.replaceChildren();
+  if(log.hidden)return;
+  log.append(node('p','טוענת את היומן…'));
+  try{
+   const {items}=await api('admin/line-history','GET',undefined,true);
+   if(!visible()||version!==current)return;
+   log.replaceChildren(node('h3','יומן שיחות · '+time(Date.now())),node('small','עד 100 כניסות בשבעת הימים האחרונים לפי שעון ישראל. המספר שהספק מסר עשוי להיות הקו המפנה. זמני הכניסה והיציאה נמדדים בשרת.'));
+   if(!items.length)log.append(node('p','טרם נרשמו שיחות בתקופה זו.'));
+   for(const r of items){
+    const item=node('div'),phone=node('strong',r.number||'לא התקבל מספר');
+    if(r.number)phone.dir='ltr';
+    item.append(node('hr'),phone,node('span',r.signedIn?' · בוצעה הזדהות':' · אין הזדהות רשומה'),
+      node('p','כניסה '+time(r.entered,true)+(r.ended!=null?' · יציאה '+time(r.ended,true):'')+' · '+(outcomes[r.reason]||outcomes.unknown)));
+    log.append(item);
+   }
+  }catch{if(visible()&&version===current)log.replaceChildren(node('p','היומן אינו זמין כרגע.'));}
+ };
  function draw(a){
   const title=node('h3','פעילות הקו עכשיו');
   if(!a){card.replaceChildren(title,node('p','אין כרגע נתונים עדכניים. ננסה שוב בעוד כמה שניות.'));return;}

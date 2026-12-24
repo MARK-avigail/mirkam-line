@@ -228,11 +228,50 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       return text;
     }
   });
+  // Independent encrypted records. Never attach caller numbers to member profiles or metrics.
+  const journal='line-journal';
+  let nextTrim=0;
+  function trimJournal(){
+    const cutoff=now()-7*86400000;
+    const rows=store.list(journal).sort((a,b)=>b.entered-a.entered);
+    rows.forEach((r,i)=>{if(i>=100||r.entered<=cutoff)store.remove(journal,r.id);});
+    nextTrim=now()+3600000;
+  }
+  function logCall(s,patch,form){
+    if(!s.member)return;
+    try{
+      if(form){
+        const values=form.getAll('ApiPhone');
+        const number=values.length===1&&/^\+?[0-9]{7,15}$/.test(values[0])?values[0]:null;
+        const prior=store.get(journal,s.id);
+        if(prior?.reason==='capacity'&&!patch.reason)store.remove(journal,s.id);
+        if(!prior||(prior.reason==='capacity'&&!patch.reason)){
+          store.create(journal,'owner',{id:s.id,number,entered:now(),signedIn:false,...patch});
+          trimJournal();
+        }
+      }else{
+        const row=store.get(journal,s.id);
+        if(row)store.put(journal,{...row,...patch});
+      }
+    }catch{console.error('Line journal write unavailable');}
+  }
+  function history(){
+    const stamp=now();
+    return store.list(journal).filter(r=>r.entered>stamp-7*86400000)
+      .sort((a,b)=>b.entered-a.entered).slice(0,100)
+      .map(({id,number,entered,signedIn,ended,reason})=>{
+        const session=active.get(id);
+        const expired=session&&session.until<=stamp;
+        return {number,entered,signedIn,ended:ended??(expired?session.until:null),
+          reason:reason||(expired?'expired':session?'active':'unknown')};
+      });
+  }
   function close(s,reason='appExit'){
     if(s.closed)return;
     const at=reason==='expired'?s.until:now();
     if(!lastExit||at>=lastExit.at)lastExit={at,reason};
     s.closed=true;
+    logCall(s,{ended:at,reason});
     s.work=null;s.loading=null;
     s.wake?.();
     active.delete(s.id);
@@ -243,7 +282,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     store.put('call',{...c,phase:'ended',token:null,code:null,jobId:null,
       inputNonce:null,recordNonce:null,ticketText:null,speech:null,endedAt:now()});
   }
-  const purge=()=>{for(const s of active.values())if(s.until<=now())close(s,'expired');};
+  const purge=()=>{for(const s of active.values())if(s.until<=now())close(s,'expired');if(now()>=nextTrim){try{trimJournal();}catch{nextTrim=now()+60000;console.error("Line journal cleanup unavailable");}}};
   function ask(s,text,mode,n=1){
     s.field=field();s.mode=mode;s.n=n;
     // Sanitize each utterance before adding the provider's message separator.
@@ -458,6 +497,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(c.token)requireUser(s,c);
       // The shared voice engine's recording notice does not apply to this menu.
       if(signedIn){
+        logCall(s,{signedIn:true});
         s.welcome=true;
         if(!xml.includes('<Redirect')||c.phase!=='main')fail();
         prefix='';suffix='';data={CallSid:s.id};continue;
@@ -563,10 +603,12 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       if(call(sid)||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
       if(active.size>=(member?memberLimit:2)){
         capacityRejects++;lastRejectedAt=now();
+        logCall({id:sid,member},{reason:'capacity',ended:lastRejectedAt},form);
         return stop;
       }
       s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000,limit:now()+55*60_000};
       active.set(sid,s);admitted++;lastAdmittedAt=now();
+      logCall(s,{},form);
     }
     // Never replay a prompt after access was revoked or a different test user was selected.
     try {requireUser(s,call(sid));} catch {close(s);return stop;}
@@ -605,5 +647,5 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     }).finally(()=>{s.pending=null;});
     return s.pending;
   }
-  return {handle,purge,activity,overview,configure,memberMail,memberConfigured,clear(){for(const s of active.values())close(s);}};
+  return {handle,purge,activity,history,overview,configure,memberMail,memberConfigured,clear(){for(const s of active.values())close(s);}};
 }

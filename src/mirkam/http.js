@@ -61,6 +61,11 @@ export function createMirkamServer(service){
       if(route.startsWith('/api/admin/')){
         const suffix=route.slice(11),auth=staff(req,service,suffix!=='line-activity'),actor=auth.actor;
         if(!permitted(auth.role,suffix))return send({ok:false,error:'אין הרשאה לתפקיד זה.'},403);
+        if(suffix==='line-history'){
+          if(auth.role!=='owner')return send({ok:false},403);
+          if(method!=='GET')return send({ok:false},405);
+          return send({ok:true,items:line.history()});
+        }
         if(suffix==='line-activity'){
           if(auth.role!=='owner')return send({ok:false},403);
           if(method!=='GET')return send({ok:false},405);

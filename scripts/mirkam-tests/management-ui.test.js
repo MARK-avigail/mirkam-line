@@ -108,6 +108,7 @@ test('line activity shortcut, refresh, stale data and navigation',async()=>{
  const u=ui(async url=>{
   if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
   if(url==='/api/admin/status')return json({ok:true,lineAccess:{policy:{},activity}});
+  if(url==='/api/admin/line-history')return json({ok:true,items:[{number:'0500000000',entered:Date.now(),reason:'active',signedIn:false}]});
   assert.equal(url,'/api/admin/line-activity');
   requests++;
   return requests===1?json({ok:true,activity:{...activity,active:1,stages:{chat:1}}}):requests===2?json({ok:true,activity:{...activity,active:0,users:0,stages:{}}}):json({ok:false},503);
@@ -120,6 +121,11 @@ test('line activity shortcut, refresh, stale data and navigation',async()=>{
  await u.all.find(e=>e.className==='line-shortcut').onclick();
  assert.match(u.text('admin-pane'),/דואר משפחתי · 1/);
  assert.match(u.text('admin-pane'),/2 \/ 4/);
+ const button=u.all.find(e=>e.textContent==='הצגת יומן שיחות פרטי');
+ await button.onclick();
+ assert.match(u.text('admin-pane'),/0500000000/);
+ await button.onclick();
+ assert.doesNotMatch(u.text('admin-pane'),/0500000000/);
  await pending();
  assert.match(u.text('admin-pane'),/שיחה עם סיוון · 1/);
  assert.match(u.text('admin-pane'),/התבקשה העברה/);

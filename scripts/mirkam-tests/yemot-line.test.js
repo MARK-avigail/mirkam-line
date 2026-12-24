@@ -1441,3 +1441,22 @@ test('line activity counts expiry before cleanup without changing its timestamp'
  line.purge();
  assert.deepEqual(line.activity().lastExit,expected);
 });
+
+test('line activity counts journal events privately across restarts',async t=>{
+ const f=setup(t);enableMemberMenu();
+ let stamp=Date.now();
+ const line=createYemotLine(f.service,{now:()=>stamp});
+ const api={...f,post:(id,body)=>line.handle(id,new URLSearchParams(body||{ApiPhone:'0500000000'}),true)};
+ await login(api,'privateCaller');
+ assert.equal(line.history()[0].signedIn,true);
+ assert.equal(line.history()[0].number,'0500000000');
+ assert.ok(!JSON.stringify(line.overview()).includes('0500000000'));
+ stamp+=70000;
+ await api.post('privateCaller',{hangup:'yes',ApiPhone:'0500000001'});
+ const another=createYemotLine(f.service,{now:()=>stamp});
+ assert.deepEqual(another.history(),[{number:'0500000000',entered:stamp-70000,ended:stamp,reason:'providerHangup',signedIn:true}]);
+ await api.post('other',[['ApiPhone','0500000001'],['ApiPhone','0500000002']]);
+ assert.equal(line.history()[0].number,null);
+ stamp+=8*86400000;line.purge();
+ assert.deepEqual(f.store.list('line-journal'),[]);
+});
