@@ -1,4 +1,4 @@
-"""Read-only, scoped pilot phonebook check. Never dial or provision a guessed extension."""
+"""Read-only, key 3 phonebook check. Never dial or provision a guessed extension."""
 from pathlib import Path
 import re,os,sys,subprocess,contextlib,io,decimal
 NODE=r"""
@@ -7,14 +7,16 @@ import {join} from 'node:path';
 import {Store} from './src/mirkam/store.js';
 import {phoneMenu} from './src/mirkam/phonebook.js';
 function check(store){
- const code=process.env.YEMOT_AUDIO_PILOT_CODE;
- if(!/^\d{6}$/.test(code||''))return 'PILOT_UNKNOWN';
- const users=store.list('user').filter(u=>u.code===code);
- if(users.length!==1)return 'PILOT_UNKNOWN';
- const u=users[0];
- if(!/^(?:מארק|מרק|mark)(?: |$)/iu.test(u.name)||!u.active||u.oversight&&!u.combinedLine)return 'PILOT_REVIEW';
+ const books=store.list('vip-phonebook').filter(b=>b.enabled&&b.entries.some(e=>e.digit==='3'&&e.name==='מאיה'));
+ if(!books.length)return 'KEY3_MISSING';
+ if(books.length!==1)return 'KEY3_AMBIGUOUS';
+ const book=books[0],u=store.get('user',book.id);
+ if(!u||u.id!==book.id)return 'KEY3_REVIEW';
+ if(!u.active)return 'ACCOUNT_INACTIVE';
+ if(u.oversight&&!u.combinedLine)return 'OVERSIGHT_ONLY';
  if(!(u.membership==='free'||u.paidUntil>Date.now()||u.trialUntil>Date.now()))return 'MEMBERSHIP_REVIEW';
- const book=store.get('vip-phonebook',u.id);
+ const role=u.code===process.env.YEMOT_AUDIO_PILOT_CODE?'PILOT':'OTHER';
+ const name=/(?:^|\s)(?:מארק|מרק|mark)(?:\s|$)/iu.test(u.name)?'NAME_MATCH':'NAME_REVIEW';
  const entries=book?.enabled&&book.entries.filter(e=>e.digit==='3');
  if(!entries||entries.length!==1||entries[0].name!=='מאיה'||!/^05\d{8}$/.test(entries[0].phone))return 'KEY3_REVIEW';
  const service={store,membership:()=>({status:'active'})};
@@ -23,7 +25,7 @@ function check(store){
  // Only in this short-lived process. No output of this object or destination.
  process.env.YEMOT_VIP_ROUTES=JSON.stringify([{userId:u.id,approved:true,phone:entries[0].phone,folder:'/99999999'}]);
  const menu=phoneMenu(service,u.id);
- return menu?.items.length===1&&menu.items[0].digit==='3'?'KEY3_MATCH_DRY_RUN_OK':'KEY3_REVIEW';
+ return menu?.items.length===1&&menu.items[0].digit==='3'?'KEY3_DRY_OK '+role+' '+name:'KEY3_REVIEW';
 }
 const store=Object.create(Store.prototype);
 store.key=Buffer.from(process.env.DATA_ENCRYPTION_KEY,'base64');
@@ -38,14 +40,14 @@ def inventory(session,root):
     candidates=[x for x in dirs if re.fullmatch('[1-9][0-9]{2,7}',x['name'])]
     try:
         units=decimal.Decimal(str(session['units']))
-        credit='POSITIVE' if units.is_finite() and units>0 else 'CHECK'
+        credit=('POSITIVE' if units>0 else 'ZERO' if units==0 else 'NEGATIVE') if units.is_finite() else 'UNKNOWN'
     except Exception:credit='UNKNOWN'
     return 'ACCOUNT_OK GENERAL_UNITS_'+credit+' TOP_LEVEL_CANDIDATES_'+str(len(candidates))
 def main():
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line'):sys.exit('SERVER_ONLY')
     try:
         status=subprocess.check_output(['docker','exec','-i','-w','/app','mirkam-line','node','--input-type=module','-'],input=NODE.encode(),stderr=subprocess.DEVNULL,timeout=15).decode().strip()
-        if status not in ('PILOT_UNKNOWN','PILOT_REVIEW','MEMBERSHIP_REVIEW','KEY3_REVIEW','KEY3_ALREADY_MAPPED','OTHER_ROUTES_REVIEW','KEY3_MATCH_DRY_RUN_OK'):raise ValueError
+        if not re.fullmatch('KEY3_DRY_OK (PILOT|OTHER) NAME_(MATCH|REVIEW)',status) and status not in ('KEY3_MISSING','KEY3_AMBIGUOUS','ACCOUNT_INACTIVE','OVERSIGHT_ONLY','MEMBERSHIP_REVIEW','KEY3_REVIEW','KEY3_ALREADY_MAPPED','OTHER_ROUTES_REVIEW','KEY3_MATCH_DRY_RUN_OK'):raise ValueError
         print(status,flush=True)
     except Exception:print('BOOK_CHECK_UNAVAILABLE')
     try:
