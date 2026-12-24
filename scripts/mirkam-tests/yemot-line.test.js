@@ -1383,7 +1383,7 @@ print(json.dumps(result))
   assert.doesNotMatch(heard,/פרטית אחרת|הודעה מקורית|example/);
 });
 
-for(const scenario of ['ok','cancel','reassign','expired'])test('direct key 3 owner-authorized single attempt '+scenario,async t=>{
+for(const scenario of ['ok','cancel','reassign','expired','legacy','other-key'])test('direct key 3 owner-authorized calls '+scenario,async t=>{
  const f=setup(t),id=f.user.id,owner={role:'owner',actor:'owner'};
  delete process.env.YEMOT_VIP_ROUTES;
  const edit=data=>editBook(f.store,id,owner,data);
@@ -1392,23 +1392,33 @@ for(const scenario of ['ok','cancel','reassign','expired'])test('direct key 3 ow
  edit({action:'grant',confirm:true,revision:0});
  const assign={action:'assign',digit:'3',name:'מאיה',phone:'0500000000',confirm:true,revision:1};
  edit(assign);
- const grant={action:'allowOnce',digit:'3',revision:2,confirm:true,authorized:true};
+ const grant={action:'allowRecurring',digit:'3',revision:2,confirm:true,authorized:true};
  assert.throws(()=>edit({...grant,authorized:false}));
  assert.throws(()=>editBook(f.store,id,{role:'support'},grant));
  assert.throws(()=>edit({...grant,digit:'4'}));
- edit(grant);
+ assert.throws(()=>edit({...grant,action:'allowOnce'}));
+ if(['expired','legacy'].includes(scenario))f.store.put('vip-phonebook',{...f.store.get('vip-phonebook',id),onceUntil:Date.now()+3600000});
+ else edit(grant);
+ if(scenario==='other-key')edit({...assign,digit:'1',name:'אחר',phone:'0500000001',revision:3});
  const {press,call}=await memberFlow(t,f);
  const menu=await press('6');
  assert.match(menu,/מאיה/);
  assert.doesNotMatch(menu,/0500000000/);
- if(scenario==='cancel')edit({action:'cancelOnce',digit:'3',revision:3});
+ if(scenario==='cancel')edit({action:'cancelDirect',digit:'3',revision:3});
  if(scenario==='reassign')edit({...assign,revision:3,phone:'0500000001'});
  if(scenario==='expired')f.store.put('vip-phonebook',{...f.store.get('vip-phonebook',id),onceUntil:1});
  const out=await press('3');
- if(scenario==='ok'){
+ if(['ok','legacy','other-key'].includes(scenario)){
    assert.equal(out,'routing=0500000000');
    assert.equal(f.store.get('vip-phonebook',id).onceUntil,0);
    assert.doesNotMatch(await call(),/routing=/);
    assert.equal(f.store.list('call')[0].token,null);
+   const saved=f.store.get('vip-phonebook',id);
+   if(scenario==='legacy'){assert.notEqual(saved.recurring,true);return;}
+   assert.equal(saved.recurring,true);
+   const second=await memberFlow(t,f,false,undefined,'fresh-session');
+   assert.match(await second.press('6'),/מאיה/);
+   assert.equal(await second.press('3'),'routing=0500000000');
+   assert.equal(f.store.get('vip-phonebook',id).revision,saved.revision);
  }else assert.doesNotMatch(out,/routing=|050000000/);
 });

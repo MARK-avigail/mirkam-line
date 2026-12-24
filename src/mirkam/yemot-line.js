@@ -2,7 +2,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {createVoice} from './voice.js';
 
-import {phoneMenu,consumeOnce} from './phonebook.js';
+import {phoneMenu,requestDirect} from './phonebook.js';
 import {BRANCHES} from './workflow.js';
 
 // Use the same permissions to announce and dispatch read-only member actions.
@@ -355,7 +355,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           const target=directory.items.find(item=>item.digit===value);
           if(target){
             if(target.direct&&value==='3'){
-              const response=consumeOnce(store,s.uid,directory.revision);
+              const response=requestDirect(store,s.uid,directory.revision);
               close(s);
               return response;
             }

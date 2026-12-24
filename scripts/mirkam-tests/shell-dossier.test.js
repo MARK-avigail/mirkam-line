@@ -83,11 +83,11 @@ test('owner can reach phonebook from selected dossier',async()=>{
  await find(u,'ספר טלפונים').onclick();
  assert.match(u.text('admin-pane'),/אישור VIP/);
 });
-test('owner confirms one attempt without sending a caller-supplied number',async()=>{
- const {u,calls}=await client({canOfferOnce:true,phonebook:{revision:2,enabled:true,entries:[{digit:'3',name:'מאיה',phone:'0500000000'}]}});
+test('owner confirms recurring calls without sending a caller-supplied number',async()=>{
+ const {u,calls}=await client({canOfferDirect:true,phonebook:{revision:2,enabled:true,entries:[{digit:'3',name:'מאיה',phone:'0500000000'}]}});
  await u.click('admin-users');await u.all.find(n=>n.className==='user-row').onclick();
  await find(u,'ספר טלפונים').onclick();
- await find(u,'אישור ניסיון חיוג אחד').onclick();
+ await find(u,'אישור חיוג קבוע').onclick();
  const post=calls.find(c=>c.url.endsWith('/phonebook'));
- assert.deepEqual(JSON.parse(post.o.body),{action:'allowOnce',digit:'3',confirm:true,authorized:true,revision:2});
+ assert.deepEqual(JSON.parse(post.o.body),{action:'allowRecurring',digit:'3',confirm:true,authorized:true,revision:2});
 });

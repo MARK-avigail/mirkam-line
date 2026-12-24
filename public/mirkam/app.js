@@ -282,15 +282,16 @@ function phonebookPanel(content,id,r){
  for(const e of b.entries){
    const row=node('div');
    row.append(node('p','מקש '+e.digit+' · '+e.name+' · '+e.phone+((r.routedKeys||[]).includes(e.digit)?' · הוגדר נתיב, נדרשת בדיקה':' · ממתין לחיבור')));
-   if(e.digit==='3'&&r.canOfferOnce){
-     if(b.onceUntil>Date.now()){
-       row.append(node('p','אישור לניסיון אחד עד '+new Date(b.onceUntil).toLocaleTimeString('he-IL',{timeZone:'Asia/Jerusalem'})+' שעון ישראל. כל שינוי בספר מבטל את האישור.'));
-       button('ביטול אישור החיוג',()=>update({action:'cancelOnce',digit:'3'}),row);
-     }else{
-       row.append(node('p','חיוג ישיר דרך ימות המשיח. יש לוודא מראש שהשיחה מותרת ושהתעריף מקובל. ייתכן חיוב.'));
-       button('אישור ניסיון חיוג אחד',async()=>{
-         if(window.confirm('לאשר ל'+r.user.name+' ניסיון חיוג אחד אל '+e.name+' במספר '+e.phone+'? אני מאשרת שהחיוג מותר ממקור השיחה וליעד ושהתעריף מקובל עליי. האישור תקף שעה וינוצל גם אם אין מענה.'))
-           await update({action:'allowOnce',digit:'3',confirm:true,authorized:true});
+   if(e.digit==='3'){
+     const active=b.recurring===true, legacy=b.onceUntil>Date.now();
+     if(active)row.append(node('p','אישור קבוע לחיוג חוזר. ביטול האישור, שינוי היעד או הסרתו יפסיקו את ההרשאה.'));
+     if(!active&&legacy)row.append(node('p','האישור הקודם נשאר חד־פעמי עד שיאושר חיוג קבוע.'));
+     if(active||legacy)button('ביטול אישור החיוג',()=>update({action:'cancelDirect',digit:'3'}),row);
+     if(!active&&r.canOfferDirect){
+       row.append(node('p','חיוג דרך ימות המשיח. כל שיחה עשויה להיות כרוכה בתשלום.'));
+       button('אישור חיוג קבוע',async()=>{
+         if(window.confirm('לאשר ל'+r.user.name+' חיוג חוזר אל '+e.name+' במספר '+e.phone+' ללא הגבלת ניסיונות וללא תאריך תפוגה? אני מאשרת שהחיוג מותר ושהתעריף מקובל עליי. ניתן לבטל בכל עת.'))
+           await update({action:'allowRecurring',digit:'3',confirm:true,authorized:true});
        },row);
      }
    }
