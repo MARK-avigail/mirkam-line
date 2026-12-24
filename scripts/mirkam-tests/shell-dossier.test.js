@@ -31,7 +31,7 @@ for(const role of ['owner','support','billing','anonymous'])test(`contact approv
 });
 test('unknown account dossier returns 404',async t=>{const {server}=fixture(t);assert.equal((await request(server,'/api/admin/users/11111111-1111-1111-1111-111111111111','GET',master)).status,404);});
 const users=[{id:'a',name:'אלף',identity:'123456789',prisonerNumber:'101',prison:'מקום א',active:true},{id:'b',name:'בית',identity:'123456788',prisonerNumber:'202',prison:'מקום ב',active:true}];
-async function client(){const calls=[];const u=ui(async(url,o)=>{calls.push({url,o});if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});if(url==='/api/admin/logout')return json({ok:true});if(url==='/api/admin/users')return json({ok:true,items:users});if(url.endsWith('/contacts'))return json({ok:true,item:{}});if(url==='/api/admin/users/a')return json({ok:true,user:users[0],phonebook:{revision:0,enabled:false,entries:[]},drafts:[],messages:[],conversations:[],contacts:[],tickets:[]});if(url==='/api/admin/line')return json({ok:true,branches:[]});throw Error('Unexpected '+url);});await u.submit('staff-login-form');return {u,calls};}
+async function client(extra={}){const calls=[];const u=ui(async(url,o)=>{calls.push({url,o});if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});if(url==='/api/admin/logout')return json({ok:true});if(url==='/api/admin/users')return json({ok:true,items:users});if(url.endsWith('/contacts'))return json({ok:true,item:{}});if(url==='/api/admin/users/a')return json({ok:true,user:users[0],phonebook:{revision:0,enabled:false,entries:[]},...extra,drafts:[],messages:[],conversations:[],contacts:[],tickets:[]});if(url==='/api/admin/line')return json({ok:true,branches:[]});throw Error('Unexpected '+url);});await u.submit('staff-login-form');return {u,calls};}
 const find=(u,text)=>u.all.find(n=>n.tag==='button'&&n.textContent===text);
 test('two module choices lead to their own workspace and keep drawer closed',async()=>{const {u}=await client();const choices=u.ids.get('admin-pane').children.find(n=>n.className==='module-picker');assert.equal(choices.children.length,2);await choices.children[0].onclick();assert.equal(u.ids.get('shell-title').textContent,'מערכת הקו');assert.equal(u.ids.get('suite-sidebar').hidden,true);await u.click('shell-home');const again=u.ids.get('admin-pane').children.find(n=>n.className==='module-picker');await again.children[1].onclick();assert.equal(u.ids.get('shell-title').textContent,'ניהול המערכת');assert.match(u.text('admin-pane'),/חיפוש/);});
 test('drawer has accessible open and close state',async()=>{const {u}=await client();await u.click('admin-users');u.click('menu-toggle');assert.equal(u.ids.get('suite-sidebar').hidden,false);assert.equal(u.ids.get('menu-toggle').attrs['aria-expanded'],'true');u.click('menu-close');assert.equal(u.ids.get('suite-sidebar').hidden,true);assert.equal(u.ids.get('menu-toggle').attrs['aria-expanded'],'false');});
@@ -82,4 +82,12 @@ test('owner can reach phonebook from selected dossier',async()=>{
  const {u}=await client();await u.click('admin-users');await u.all.find(n=>n.className==='user-row').onclick();
  await find(u,'ספר טלפונים').onclick();
  assert.match(u.text('admin-pane'),/אישור VIP/);
+});
+test('owner confirms one attempt without sending a caller-supplied number',async()=>{
+ const {u,calls}=await client({canOfferOnce:true,phonebook:{revision:2,enabled:true,entries:[{digit:'3',name:'מאיה',phone:'0500000000'}]}});
+ await u.click('admin-users');await u.all.find(n=>n.className==='user-row').onclick();
+ await find(u,'ספר טלפונים').onclick();
+ await find(u,'אישור ניסיון חיוג אחד').onclick();
+ const post=calls.find(c=>c.url.endsWith('/phonebook'));
+ assert.deepEqual(JSON.parse(post.o.body),{action:'allowOnce',digit:'3',confirm:true,authorized:true,revision:2});
 });

@@ -272,7 +272,7 @@ function phonebookPanel(content,id,r){
    await api('admin/users/'+id+'/phonebook','POST',{...data,revision:b.revision},true);
    await openUser(id,'phonebook');
  };
- content.append(node('h3','ספר טלפונים · שלוחה 6'),node('p','רק בעלת המערכת יכולה לאשר גישה ויעדים. חיבור בפועל דורש גם שלוחה מוגנת ומאושרת אצל ספק הטלפוניה.'));
+ content.append(node('h3','ספר טלפונים · שלוחה 6'),node('p','רק בעלת המערכת יכולה לאשר גישה ויעדים. חיוג בפועל תלוי בהרשאה ובתעריף אצל ספק הטלפוניה.'));
  if(!b.enabled){
    button('אישור VIP לספר הטלפונים',async()=>{
      if(window.confirm('לאשר ספר טלפונים עבור '+r.user.name+'?'))await update({action:'grant',confirm:true});
@@ -282,6 +282,18 @@ function phonebookPanel(content,id,r){
  for(const e of b.entries){
    const row=node('div');
    row.append(node('p','מקש '+e.digit+' · '+e.name+' · '+e.phone+((r.routedKeys||[]).includes(e.digit)?' · הוגדר נתיב, נדרשת בדיקה':' · ממתין לחיבור')));
+   if(e.digit==='3'&&r.canOfferOnce){
+     if(b.onceUntil>Date.now()){
+       row.append(node('p','אישור לניסיון אחד עד '+new Date(b.onceUntil).toLocaleTimeString('he-IL',{timeZone:'Asia/Jerusalem'})+' שעון ישראל. כל שינוי בספר מבטל את האישור.'));
+       button('ביטול אישור החיוג',()=>update({action:'cancelOnce',digit:'3'}),row);
+     }else{
+       row.append(node('p','חיוג ישיר דרך ימות המשיח. יש לוודא מראש שהשיחה מותרת ושהתעריף מקובל. ייתכן חיוב.'));
+       button('אישור ניסיון חיוג אחד',async()=>{
+         if(window.confirm('לאשר ל'+r.user.name+' ניסיון חיוג אחד אל '+e.name+' במספר '+e.phone+'? אני מאשרת שהחיוג מותר ממקור השיחה וליעד ושהתעריף מקובל עליי. האישור תקף שעה וינוצל גם אם אין מענה.'))
+           await update({action:'allowOnce',digit:'3',confirm:true,authorized:true});
+       },row);
+     }
+   }
    button('הסרת '+e.name,async()=>{
      if(window.confirm('להסיר את '+e.name+'?'))await update({action:'remove',digit:e.digit});
    },row);

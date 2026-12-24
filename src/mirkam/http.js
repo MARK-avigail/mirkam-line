@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
-import {book,editBook,phoneMenu} from './phonebook.js';
+import {book,editBook,phoneMenu,canOfferOnce} from './phonebook.js';
 import { safeUser } from './identity.js';
 import { documentTemplate, documentPackage, missing } from './documents.js';
 import { BRANCHES } from './workflow.js';
@@ -244,6 +244,7 @@ export function createMirkamServer(service){
             const assigned=grant?.userId===account.id&&grant.until>Date.now();
             const eligible=/^\d{6}$/.test(pilot||'')&&account.code!==pilot&&account.active&&!account.oversight&&service.membership(account.id).status!=='expired';
             result.phonebook=book(service.store,account.id);
+            result.canOfferOnce=canOfferOnce(service.store,account.id);
             result.routedKeys=account.active?phoneMenu(service,account.id)?.items.map(i=>i.digit)||[]:[];
             const mail=line.memberMail(account);
             if(mail)result.memberMail=mail;
