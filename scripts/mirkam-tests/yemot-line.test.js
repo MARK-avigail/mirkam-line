@@ -1280,9 +1280,13 @@ test('member capacity admits four callers, keeps active sessions and releases a 
 test('member capacity is bounded, respects operator setting, expires abandoned sessions and preserves test cap',async t=>{
   const f=setup(t);
   enableMemberMenu();
-  for(const invalid of ['0','9','-1','NaN','2.5','']){
+  for(const invalid of ['0','20001','999999','01','2e4','-1','NaN','2.5','']){
     process.env.YEMOT_MAX_ACTIVE_CALLS=invalid;
     assert.equal(createYemotLine(f.service).overview().capacity.limit,2);
+  }
+  for(const n of [9,1000,19999,20000]){
+    process.env.YEMOT_MAX_ACTIVE_CALLS=String(n);
+    assert.equal(createYemotLine(f.service).overview().capacity.limit,n);
   }
   process.env.YEMOT_MAX_ACTIVE_CALLS='8';
   let clock=Date.now();
@@ -1381,4 +1385,23 @@ print(json.dumps(result))
   const heard=await press('2');
   assert.match(heard,/תשובה מהבית/);
   assert.doesNotMatch(heard,/פרטית אחרת|הודעה מקורית|example/);
+});
+
+test('expiry scan keeps later callers and releases the next slot on its exact deadline',async t=>{
+  const f=setup(t);
+  enableMemberMenu();
+  process.env.YEMOT_MAX_ACTIVE_CALLS='2';
+  let stamp=Date.now();
+  const line=createYemotLine(f.service,{now:()=>stamp});
+  const enter=id=>line.handle(id,new URLSearchParams(),true);
+  field(await enter('early'));
+  stamp+=1000;
+  field(await enter('late'));
+  stamp+=15*60000-1000;
+  field(await enter('third'));
+  assert.equal(await enter('too-soon'),end);
+  stamp+=1000;
+  field(await enter('fourth'));
+  assert.equal(line.activity().active,2);
+  line.clear();
 });

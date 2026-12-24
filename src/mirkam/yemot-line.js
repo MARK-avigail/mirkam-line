@@ -57,7 +57,8 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   // Deployment must opt in separately to capture and delivery. Never accept flags from a caller.
   // Admission is per process and includes callers still entering their PIN.
   const configured=process.env.YEMOT_MAX_ACTIVE_CALLS;
-  const memberLimit=configured===undefined?4:/^[1-8]$/.test(configured)?Number(configured):2;
+  const validLimit=/^[1-9][0-9]{0,4}$/.test(configured)&&Number(configured)<=20000;
+  const memberLimit=configured===undefined?4:validLimit?Number(configured):2;
   let capacityRejects=0,admitted=0,lastRejectedAt=null,lastAdmittedAt=null;
   const startedAt=now();
   function activity(){
@@ -66,7 +67,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     for(const s of active.values()){
       if(s.closed||s.until<=stamp)continue;
       count++;
-      const c=call(s.id);
+      const c=s.member&&s.uid?call(s.id):null;
       const signedIn=s.member&&s.uid&&c?.token&&c.userId===s.uid;
       if(signedIn)users.add(s.uid);
       const phase=c?.phase||'';
@@ -234,7 +235,19 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     store.put('call',{...c,phase:'ended',token:null,code:null,jobId:null,
       inputNonce:null,recordNonce:null,ticketText:null,speech:null,endedAt:now()});
   }
-  const purge=()=>{for(const s of active.values())if(s.until<=now())close(s);};
+  // Refresh only extends a deadline. Removing or refreshing a session may
+  // cause an early scan, never a late one. Avoid scanning on every callback.
+  let nextExpiry=Infinity;
+  function purge(){
+    const stamp=now();
+    if(stamp<nextExpiry)return;
+    let earliest=Infinity;
+    for(const s of active.values()){
+      if(s.until<=stamp)close(s);
+      else earliest=Math.min(earliest,s.until);
+    }
+    nextExpiry=earliest;
+  }
   function ask(s,text,mode,n=1){
     s.field=field();s.mode=mode;s.n=n;
     // Sanitize each utterance before adding the provider's message separator.
@@ -552,6 +565,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
         return stop;
       }
       s={id:sid,member,uid:member?null:process.env.YEMOT_LINE_TEST_USER_ID,until:now()+15*60_000,limit:now()+55*60_000};
+      nextExpiry=Math.min(nextExpiry,s.until);
       active.set(sid,s);admitted++;lastAdmittedAt=now();
     }
     // Never replay a prompt after access was revoked or a different test user was selected.
