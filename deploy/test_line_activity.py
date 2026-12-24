@@ -15,8 +15,11 @@ class Activity(unittest.TestCase):
       git=lambda cmd,path:path,archive=lambda x:x)
  def test_upgrade(self):
     stage(self.c,self.m,self.q)
-    self.assertEqual(set(self.c['build'].call_args.args[2]),set(['src/mirkam/yemot-line.js', 'src/mirkam/http.js', 'src/mirkam/staff.js', 'public/mirkam/app.js', 'public/mirkam/style.css']))
+    self.assertEqual(set(self.c['build'].call_args.args[2]),set(['src/mirkam/voice.js', 'src/mirkam/yemot-line.js', 'src/mirkam/http.js', 'src/mirkam/staff.js', 'public/mirkam/app.js', 'public/mirkam/style.css']))
     self.m['install'].assert_called_once_with('old','candidate',('fax',1),enable=True,upgrade=True)
+ def test_from_activity(self):
+    self.rev=stage.__globals__['ACTIVITY']
+    self.test_upgrade()
  def test_already(self):
     self.rev=stage.__globals__['REV']
     stage(self.c,self.m,self.q)

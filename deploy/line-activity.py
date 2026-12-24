@@ -3,7 +3,8 @@ import os,sys,subprocess
 from pathlib import Path
 
 COURT_HELPER='cf9874dcfbae372ed1e9b613f3fd9feb953f293e'
-REV='123768386c8347219858908bcbcae11e8444d366'
+REV='392e9395e6ad71fc8fdcf8ee67864e20808ddfc0'
+ACTIVITY='06609769d547252afeb6a05611d9166a7ee2eede'
 PREV='8df9b39b80d538f26f2ab82eb51f5d8ab0034cd3'
 
 def stage(c,m,q):
@@ -16,20 +17,21 @@ def stage(c,m,q):
     base=app['Image']
     env=dict(x.split('=',1) for x in app['Config']['Env'])
     check(not env.get('YEMOT_MEMBER_DELIVERY') and env.get('YEMOT_AUDIO_PILOT_CODE'),'PILOT_REQUIRED')
-    paths=['src/mirkam/yemot-line.js', 'src/mirkam/http.js', 'src/mirkam/staff.js', 'public/mirkam/app.js', 'public/mirkam/style.css']
+    paths=['src/mirkam/voice.js', 'src/mirkam/yemot-line.js', 'src/mirkam/http.js', 'src/mirkam/staff.js', 'public/mirkam/app.js', 'public/mirkam/style.css']
     def source(rev,path):return m['git']('show',rev+':'+path)
     def installed(path):return m['isolated'](base,'cat /app/'+path)
     live={p:installed(p) for p in paths}
     if all(live[p]==source(REV,p) for p in paths):
         print('ACTIVITY_ALREADY_INSTALLED_NO_RESTART')
         return
-    for p in paths:check(live[p]==source(PREV,p),'REVIEW_'+p.split('/')[-1])
+    prior=next((rev for rev in (PREV,ACTIVITY) if all(live[p]==source(rev,p) for p in paths)),None)
+    check(prior,'REVIEW_INSTALLED_VERSION')
     for p in ['src/mirkam/service.js','src/mirkam/phonebook.js']:
-        check(installed(p)==source(PREV,p),'REVIEW_'+p.split('/')[-1])
+        check(installed(p)==source(prior,p),'REVIEW_'+p.split('/')[-1])
     c['REV']=REV
     print('BUILDING_ISOLATED_BUNDLE',flush=True)
     image=c['build'](m,base,{path:source(REV,path) for path in paths})
-    extra=['scripts/mirkam-tests/'+n for n in ('http.test.js','ictfax.test.js','fax-trial.test.js','ui-harness.js','fax-inbox-ui.test.js','management-ui.test.js','shell-dossier.test.js','family-inbox.test.js','family-inbox-ui.test.js')]
+    extra=['scripts/mirkam-tests/'+n for n in ('yemot-line.test.js','http.test.js','ictfax.test.js','fax-trial.test.js','ui-harness.js','fax-inbox-ui.test.js','management-ui.test.js','shell-dossier.test.js','family-inbox.test.js','family-inbox-ui.test.js')]
     extra.append("scripts/mail/read-family-inbox.py")
     m['isolated'](image,"""unset NODE_ENV
 ln -s /app/src src
@@ -37,6 +39,7 @@ ln -s /app/public public
 ln -s /app/package.json package.json
 tar --no-same-owner -xf -
 node --test-name-pattern='line activity is owner only|combined line requires|owner can correct oversight|personal mail grant|owner can grant|only owner sees the enabled fax trial|consolidated readiness|owner readiness includes' scripts/mirkam-tests/http.test.js
+node --test-name-pattern='4 1 records|long family mail|4 1 to 4 2|four independent subscribers|line activity counts' scripts/mirkam-tests/yemot-line.test.js
 node scripts/mirkam-tests/ictfax.test.js
 node scripts/mirkam-tests/fax-trial.test.js
 node scripts/mirkam-tests/fax-inbox-ui.test.js
