@@ -60,11 +60,17 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
   const memberLimit=configured===undefined?4:/^[1-8]$/.test(configured)?Number(configured):2;
   let capacityRejects=0,admitted=0,lastRejectedAt=null,lastAdmittedAt=null;
   const startedAt=now();
+  let lastExit=null;
   function activity(){
     const stages={},users=new Set(),stamp=now();
-    let count=0;
+    let count=0,exit=lastExit;
     for(const s of active.values()){
-      if(s.closed||s.until<=stamp)continue;
+      if(s.closed)continue;
+      // Expired sessions disappear from the count before the next purge.
+      if(s.until<=stamp){
+        if(!exit||s.until>exit.at)exit={at:s.until,reason:'expired'};
+        continue;
+      }
       count++;
       const c=call(s.id);
       const signedIn=s.member&&s.uid&&c?.token&&c.userId===s.uid;
@@ -82,7 +88,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       stages[stage]=(stages[stage]||0)+1;
     }
     return {active:count,users:users.size,limit:memberConfigured()?memberLimit:2,stages,
-      admitted,rejected:capacityRejects,lastRejectedAt,lastAdmittedAt,startedAt};
+      admitted,rejected:capacityRejects,lastRejectedAt,lastAdmittedAt,startedAt,lastExit:exit};
   }
   const interactive=workflows===true&&!!audioConfig()&&typeof service.providers.transcribe==='function';
   const pilot=process.env.YEMOT_AUDIO_PILOT_CODE;
@@ -222,7 +228,10 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
       return text;
     }
   });
-  function close(s){
+  function close(s,reason='appExit'){
+    if(s.closed)return;
+    const at=reason==='expired'?s.until:now();
+    if(!lastExit||at>=lastExit.at)lastExit={at,reason};
     s.closed=true;
     s.work=null;s.loading=null;
     s.wake?.();
@@ -234,7 +243,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     store.put('call',{...c,phase:'ended',token:null,code:null,jobId:null,
       inputNonce:null,recordNonce:null,ticketText:null,speech:null,endedAt:now()});
   }
-  const purge=()=>{for(const s of active.values())if(s.until<=now())close(s);};
+  const purge=()=>{for(const s of active.values())if(s.until<=now())close(s,'expired');};
   function ask(s,text,mode,n=1){
     s.field=field();s.mode=mode;s.n=n;
     // Sanitize each utterance before adding the provider's message separator.
@@ -356,11 +365,11 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
           if(target){
             if(target.direct&&value==='3'){
               const response=requestDirect(store,s.uid,directory.revision);
-              close(s);
+              close(s,'transferRequested');
               return response;
             }
             store.audit('line','phonebook.transfer_requested',s.uid);
-            close(s);
+            close(s,'transferRequested');
             return 'go_to_folder='+target.folder;
           }
           if(!['7','8'].includes(value))return ask(s,['בחרו מקש מהרשימה',...menuChoices(directory.items),'לחזרה שמונה'],'phonebook');
@@ -549,7 +558,7 @@ export function createYemotLine(service,{now=Date.now,getAudio=download,workflow
     const sid='YM'+createHash('sha256').update(id).digest('hex').slice(0,32);
     let s=active.get(sid);
     if(s&&s.member!==member){close(s);return stop;}
-    if(form.get('hangup')==='yes'){if(s)close(s);return '';}
+    if(form.get('hangup')==='yes'){if(s)close(s,'providerHangup');return '';}
     if(!s){
       if(call(sid)||[...form.keys()].some(k=>/^ML[0-9a-f]{20}$/.test(k)))return stop;
       if(active.size>=(member?memberLimit:2)){

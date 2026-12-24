@@ -378,7 +378,7 @@ async function memberFlow(t,f,delivery=false,download,session='member-flow'){
   };
   await press(f.user.code);
   assert.match(await press(f.pin),/מדברים עם ליין/);
-  return {press,call:async()=>{text=await call();return text;},settle:async()=>{
+  return {press,activity:line.activity,call:async()=>{text=await call();return text;},settle:async()=>{
     for(let i=0;i<6&&text.includes('Ok,WAIT');i++){
       await new Promise(r=>setImmediate(r));
       await press('WAIT');
@@ -1328,7 +1328,10 @@ test('line activity counts distinct signed-in callers and only emits aggregate s
  assert.equal(state.active,2);
  assert.equal(JSON.stringify(state).includes('private'),false);
  assert.equal(JSON.stringify(state).includes(f.user.id),false);
+ assert.equal(state.lastExit,null);
  await api.post('privateA',{hangup:'yes'});
+ assert.equal(line.activity().lastExit.reason,'providerHangup');
+ assert.deepEqual(Object.keys(line.activity().lastExit),['at','reason']);
  assert.equal(line.activity().users,0);
  assert.deepEqual(line.activity().stages,{login:1});
  await api.post('c');await api.post('d');await api.post('e');
@@ -1400,7 +1403,7 @@ for(const scenario of ['ok','cancel','reassign','expired','legacy','other-key'])
  if(['expired','legacy'].includes(scenario))f.store.put('vip-phonebook',{...f.store.get('vip-phonebook',id),onceUntil:Date.now()+3600000});
  else edit(grant);
  if(scenario==='other-key')edit({...assign,digit:'1',name:'אחר',phone:'0500000001',revision:3});
- const {press,call}=await memberFlow(t,f);
+ const {press,call,activity}=await memberFlow(t,f);
  const menu=await press('6');
  assert.match(menu,/מאיה/);
  assert.doesNotMatch(menu,/0500000000/);
@@ -1410,6 +1413,8 @@ for(const scenario of ['ok','cancel','reassign','expired','legacy','other-key'])
  const out=await press('3');
  if(['ok','legacy','other-key'].includes(scenario)){
    assert.equal(out,'routing=0500000000');
+   assert.equal(activity().lastExit.reason,'transferRequested');
+   assert.equal(activity().active,0);
    assert.equal(f.store.get('vip-phonebook',id).onceUntil,0);
    assert.doesNotMatch(await call(),/routing=/);
    assert.equal(f.store.list('call')[0].token,null);
@@ -1421,4 +1426,18 @@ for(const scenario of ['ok','cancel','reassign','expired','legacy','other-key'])
    assert.equal(await second.press('3'),'routing=0500000000');
    assert.equal(f.store.get('vip-phonebook',id).revision,saved.revision);
  }else assert.doesNotMatch(out,/routing=|050000000/);
+});
+
+test('line activity counts expiry before cleanup without changing its timestamp',async t=>{
+ const f=setup(t);enableMemberMenu();
+ let stamp=Date.now();
+ const line=createYemotLine(f.service,{now:()=>stamp});
+ await line.handle('test-expire',new URLSearchParams(),true);
+ assert.equal(line.activity().active,1);
+ stamp+=16*60000;
+ assert.equal(line.activity().active,0);
+ const expected={reason:'expired',at:stamp-60000};
+ assert.deepEqual(line.activity().lastExit,expected);
+ line.purge();
+ assert.deepEqual(line.activity().lastExit,expected);
 });

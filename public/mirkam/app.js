@@ -473,6 +473,10 @@ function showLineActivity(parent,initial){
   if(!a.active)stages.append(node('span','אין שיחות פעילות'));
   card.replaceChildren(title,node('small','עודכן בשעה '+time(Date.now())+' · רענון כל 5 שניות'),metrics,stages);
   if(a.lastAdmittedAt)card.append(node('p','כניסה אחרונה · '+time(a.lastAdmittedAt,true)));
+  const exit=a.lastExit;
+  const reason={transferRequested:'התבקשה העברה, אין אישור למענה',providerHangup:'התקבל דיווח ניתוק מהספק',expired:'תם זמן ההמתנה בשרת',appExit:'היישום סיים את הטיפול'}[exit?.reason];
+  if(exit&&reason)card.append(node('p','יציאה אחרונה מהשרת · '+time(exit.at,true)+' · '+reason));
+  if(a.active===0)card.append(node('p','אין שיחות במונה השרת. קווי המרכזייה עדיין עשויים להיות תפוסים.'));
   if(a.lastRejectedAt)card.append(node('p','דחייה אחרונה בגלל עומס · '+time(a.lastRejectedAt,true)));
   card.append(node('small','כניסות ודחיות נספרות בתהליך זה מאז '+time(a.startedAt,true)+' לפי שעון ישראל. שיחות שנחסמו לפני השרת אינן מוצגות. שיחה עלולה להישאר בספירה אם טרם התקבל ניתוק.'));
  }

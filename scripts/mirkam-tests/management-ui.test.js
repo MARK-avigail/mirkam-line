@@ -104,13 +104,13 @@ test('owner opts in to joined permissions without losing existing oversight',asy
 
 test('line activity shortcut, refresh, stale data and navigation',async()=>{
  let pending,requests=0;
- const activity={active:2,users:1,admitted:5,rejected:1,limit:4,startedAt:Date.now(),stages:{login:1,mail:1}};
+ const activity={lastExit:{reason:'transferRequested',at:Date.now()},active:2,users:1,admitted:5,rejected:1,limit:4,startedAt:Date.now(),stages:{login:1,mail:1}};
  const u=ui(async url=>{
   if(url==='/api/staff-login')return json({ok:true,token:'session',role:'owner'});
   if(url==='/api/admin/status')return json({ok:true,lineAccess:{policy:{},activity}});
   assert.equal(url,'/api/admin/line-activity');
   requests++;
-  return requests===1?json({ok:true,activity:{...activity,active:1,stages:{chat:1}}}):json({ok:false},503);
+  return requests===1?json({ok:true,activity:{...activity,active:1,stages:{chat:1}}}):requests===2?json({ok:true,activity:{...activity,active:0,users:0,stages:{}}}):json({ok:false},503);
  });
  await u.submit('staff-login-form');
  const oldTimer=u.context.setTimeout;
@@ -122,8 +122,11 @@ test('line activity shortcut, refresh, stale data and navigation',async()=>{
  assert.match(u.text('admin-pane'),/2 \/ 4/);
  await pending();
  assert.match(u.text('admin-pane'),/שיחה עם סיוון · 1/);
+ assert.match(u.text('admin-pane'),/התבקשה העברה/);
+ await pending();
+ assert.match(u.text('admin-pane'),/קווי המרכזייה עדיין/);
  await pending();
  assert.match(u.text('admin-pane'),/אין כרגע נתונים עדכניים/);
  u.all.find(e=>e.className==='line-monitor').isConnected=false;
- await pending();assert.equal(requests,2);
+ await pending();assert.equal(requests,3);
 });
