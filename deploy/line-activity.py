@@ -30,9 +30,12 @@ def stage(c,m,q):
         check(installed(p)==source(prior,p),'REVIEW_'+p.split('/')[-1])
     c['REV']=REV
     print('BUILDING_ISOLATED_BUNDLE',flush=True)
-    image=c['build'](m,base,{path:source(REV,path) for path in paths})
+    # The first verification unpacks its own test archive in a fresh /tmp.
+    parser='scripts/mail/read-family-inbox.py'
+    build_tools=dict(m,TESTS=[*m['TESTS'],parser])
+    image=c['build'](build_tools,base,{path:source(REV,path) for path in paths})
     extra=['scripts/mirkam-tests/'+n for n in ('yemot-line.test.js','http.test.js','ictfax.test.js','fax-trial.test.js','ui-harness.js','fax-inbox-ui.test.js','management-ui.test.js','shell-dossier.test.js','family-inbox.test.js','family-inbox-ui.test.js')]
-    extra.append("scripts/mail/read-family-inbox.py")
+    extra.append(parser)
     m['isolated'](image,"""unset NODE_ENV
 ln -s /app/src src
 ln -s /app/public public
