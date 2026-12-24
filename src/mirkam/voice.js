@@ -383,7 +383,7 @@ export function createVoice(service,transport={}){
             if(digit==='1'&&c.messagePresented===stamp&&part<parts.length-1)part++;
             const last=part===parts.length-1;
             c=save({...c,messagePresented:stamp,mailPart:part,mailOffered:last&&canSend});
-            const action=!last?'להמשך הקישו אחת':canSend?(m.status==='approved'?'לשליחת ההודעה שאושרה הקישו אחת':'לאישור ושליחה הקישו אחת'):'הטיוטה נשמרה, השליחה אינה זמינה כרגע';
+            const action=!last?'להמשך הקישו אחת':canSend?(m.status==='approved'?`לשליחת ההודעה שאושרה אל ${contact.name} הקישו אחת`:`לאישור ושליחה אל ${contact.name} הקישו אחת`):'הטיוטה נשמרה, השליחה אינה זמינה כרגע';
             out=gather(`מייל עבור ${contact.name}, ${parts[part]}, ${action}, ${m.status==='review'?'להקלטה מחדש שתיים, ':''}לשמיעה חוזרת שלוש, לשמירה בלי שליחה שמונה.`);
           }
         }else{c=save({...c,phase:'main'});out=redirect();}

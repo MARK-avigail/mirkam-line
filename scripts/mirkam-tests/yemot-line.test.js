@@ -1,3 +1,7 @@
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
+import {fileURLToPath} from 'node:url';
+import {createFamilyInbox} from '../../src/mirkam/family-inbox.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -748,7 +752,7 @@ test('4 1 records, corrects, saves, reopens and sends only the confirmed family 
   assert.match(await press('4'),/לכתיבת מייל/);
   assert.match(await press('1'),/רחל/);
   assert.match(await press('1'),/להקלטה/);
-  assert.match(await dictate('טיוטה ראשונה'),/רחל.*טיוטה ראשונה.*לאישור ושליחה/);
+  assert.match(await dictate('טיוטה ראשונה'),/רחל.*טיוטה ראשונה.*לאישור ושליחה אל רחל הקישו אחת/);
   assert.match(await press('3'),/טיוטה ראשונה/);
   await press('2');
   assert.match(await dictate('הודעה מתוקנת'),/הודעה מתוקנת/);
@@ -801,7 +805,7 @@ test('long family mail requires separate confirmation after the last section',as
   await press('4');await press('1');await press('1');
   const text='מילה '.repeat(155)+'סיום';
   assert.match(await dictate(text),/להמשך הקישו/);
-  assert.match(await press('1'),/סיום.*לאישור ושליחה/);
+  assert.match(await press('1'),/סיום.*לאישור ושליחה אל רחל הקישו אחת/);
   assert.equal(sent.length,0);
   await press('1');assert.equal(sent[0].text,text);
 });
@@ -1333,4 +1337,48 @@ test('line activity counts distinct signed-in callers and only emits aggregate s
  assert.equal(state.rejected,1);
  assert.equal(state.admitted,5);
  assert.ok(state.lastRejectedAt>=state.lastAdmittedAt);
+});
+
+test('4 1 to 4 2: Hebrew reply is heard once in the correct mailbox even with a shared family address',async t=>{
+  const {press,dictate,sent,f,contact}=await pilotMail(t);
+  await press('4');await press('1');await press('1');
+  await dictate('הודעה מקורית');await press('1');
+  assert.equal(sent.length,1);
+  const other=f.service.identity.register({name:'שנייה',identity:'987654321',prison:'בדיקה',prisonerNumber:'456'},'owner');
+  const relative=f.service.approveContact(other.user.id,{name:'רחל',email:contact.email},'owner');
+  const outgoing=f.service.compose(other.user.id,relative.id,'שיחה אחרת');
+  f.store.put('message',{...outgoing,status:'accepted_by_mail_server'});
+  const parser=fileURLToPath(new URL('../mail/read-family-inbox.py',import.meta.url));
+  const inbox=createFamilyInbox(f.service,{enabled:()=>true,read:async ({parents})=>{
+    const {stdout}=await promisify(execFile)('python3',['-I','-c',String.raw`
+import json,runpy,sys
+from email.message import EmailMessage
+parse=runpy.run_path(sys.argv[1])['parse_reply']
+parents,ids=json.loads(sys.argv[2])
+result=[]
+for uid,parent in enumerate(ids,1):
+    msg=EmailMessage()
+    msg['From']='family@example.test'
+    msg['Message-ID']=f'<reply{uid}@example.test>'
+    msg['In-Reply-To']=f'<{parent}@mirkam.invalid>'
+    msg['Authentication-Results']='mx.google.com; dmarc=pass header.from=example.test'
+    msg.set_content(('תשובה מהבית' if uid==1 else 'תשובה פרטית אחרת')+'\n\nבתאריך אתמול מאת <line@gmail.com>:\n> הודעה מקורית')
+    item,reason=parse(msg.as_bytes(),parents,uid)
+    assert item,reason
+    result.append(item)
+print(json.dumps(result))
+`,parser,JSON.stringify([parents,[sent[0].idempotencyKey,outgoing.id]])],{timeout:5000,encoding:'utf8'});
+    const replies=JSON.parse(stdout);
+    return {ok:true,uidValidity:42,cursor:2,scanned:2,pending:false,skipped:{},replies};
+  }});
+  t.after(()=>inbox.close());
+  const first=await inbox.sync();assert.equal(first.lastImported,2,JSON.stringify(first));
+  assert.equal((await inbox.sync()).lastImported,0);
+  for(const [id,expected] of [[f.user.id,'תשובה מהבית'],[other.user.id,'תשובה פרטית אחרת']]){
+    assert.deepEqual(f.store.list('message',id).filter(m=>m.direction==='incoming').map(m=>m.text),[expected]);
+  }
+  await press('4');
+  const heard=await press('2');
+  assert.match(heard,/תשובה מהבית/);
+  assert.doesNotMatch(heard,/פרטית אחרת|הודעה מקורית|example/);
 });
