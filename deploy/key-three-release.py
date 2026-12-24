@@ -3,8 +3,8 @@ import os,sys,subprocess
 from pathlib import Path
 
 COURT_HELPER='cf9874dcfbae372ed1e9b613f3fd9feb953f293e'
-REV='71abd72a83d775d830f6b0fac60842b16a9fb629'
-PREV='30a9b4494a1f9907032844d7ff519ac53048ff9f'
+REV='104814a7e6f1e640f05c5de9fb3f25fded7790a7'
+PREV='dd5cadc4941e220e40952bba8bfcdfd9525f18b3'
 
 def stage(c,m,q):
     check=m['check']
@@ -21,7 +21,7 @@ def stage(c,m,q):
     def installed(path):return m['isolated'](base,'cat /app/'+path)
     live={p:installed(p) for p in paths}
     if all(live[p]==source(REV,p) for p in paths):
-        print('KEY3_ALREADY_INSTALLED_NO_RESTART')
+        print('KEY3_RECURRING_ALREADY_INSTALLED_NO_RESTART')
         return
     prior=PREV
     check(all(live[p]==source(prior,p) for p in paths),'REVIEW_INSTALLED_VERSION')
@@ -41,7 +41,7 @@ ln -s /app/public public
 ln -s /app/package.json package.json
 tar --no-same-owner -xf -
 node --test-name-pattern='line activity is owner only|combined line requires|owner can correct oversight|personal mail grant|owner can grant|only owner sees the enabled fax trial|consolidated readiness|owner readiness includes' scripts/mirkam-tests/http.test.js
-node --test-name-pattern='4 1 records|long family mail|4 1 to 4 2|four independent subscribers|line activity counts' scripts/mirkam-tests/yemot-line.test.js
+node --test-name-pattern='direct key 3|4 1 records|long family mail|4 1 to 4 2|four independent subscribers|line activity counts' scripts/mirkam-tests/yemot-line.test.js
 node scripts/mirkam-tests/ictfax.test.js
 node scripts/mirkam-tests/fax-trial.test.js
 node scripts/mirkam-tests/fax-inbox-ui.test.js
@@ -56,7 +56,7 @@ node scripts/mirkam-tests/family-inbox-ui.test.js
         return
     check(m['layout']()==(old,fid) and m['health'](m['FAX'])==fax and m['health'](m['APP'])[0]==old,'LAYOUT_DRIFT')
     m['install'](old,image,fax,enable=True,upgrade=True)
-    print('KEY3_INSTALLED_OWNER_APPROVAL_REQUIRED',flush=True)
+    print('KEY3_RECURRING_INSTALLED_OWNER_APPROVAL_REQUIRED',flush=True)
 
 if __name__=='__main__':
     if os.geteuid()!=0 or Path.cwd()!=Path('/opt/mirkam-line') or not sys.stdin.isatty():sys.exit('WRONG_CONTEXT')
